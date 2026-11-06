@@ -1,0 +1,15 @@
+# runtime data: user photos, styles with reference images, downloaded models
+data/
+styles/
+models/
+_fill/
+
+# environment
+.venv/
+__pycache__/
+*.pyc
+*.part
+*.tmp
+
+# local tooling
+.claude/

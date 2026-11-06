@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Пакет «{{ batch.style_name }}» — Photo Codex{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h2>Пакет: стиль <a href="/styles/{{ style.id }}">«{{ batch.style_name }}»</a></h2>
+  <span class="muted">· {{ {'script': 'скрипт', 'lut': 'LUT', 'generative': 'генеративно через Codex'}[style.kind] }}
+    · {{ 'от оригинала' if batch.from_original else 'от текущих версий' }}</span>
+</div>
+{% include "_batch_items.html" %}
+{% endblock %}

@@ -1,0 +1,14 @@
+{% if job %}
+<div class="job {{ job.status }}"
+     {% if job.status == "running" %}hx-get="/p/{{ meta.id }}/status" hx-trigger="every 1.5s" hx-swap="outerHTML"{% endif %}>
+  <div class="job-head">
+    {% if job.status == "running" %}<span class="spinner"></span> {{ job.title }}
+    {% elif job.status == "done" %}✓ Готово — обновляю…
+    {% else %}✖ Ошибка: {{ job.message }}{% endif %}
+  </div>
+  <div class="job-prompt muted">«{{ job.prompt }}»</div>
+  <ol class="job-log">
+    {% for line in job.log[-14:] %}<li>{{ line }}</li>{% endfor %}
+  </ol>
+</div>
+{% endif %}

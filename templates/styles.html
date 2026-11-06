@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Стили — Photo Codex{% endblock %}
+{% block content %}
+<div class="two-col">
+  <section>
+    <h2>Стили</h2>
+    <p class="muted">Стиль — это сохранённый пайплайн правок. Создайте его из отредактированного фото
+      («Сохранить как стиль» на странице фото) или описанием справа, затем применяйте к любым фото пакетно.</p>
+    {% if styles %}
+    <div class="style-list">
+      {% for s in styles %}
+      <a class="style-card" href="/styles/{{ s.id }}">
+        <div class="pair">
+          {% if s.ref_before %}
+          <img src="/styles/{{ s.id }}/img/{{ s.ref_before }}" alt="до">
+          <img src="/styles/{{ s.id }}/img/{{ s.ref_after }}" alt="после">
+          {% else %}
+          <div class="textstyle">Aa</div>
+          {% endif %}
+        </div>
+        <div>
+          <strong>{{ s.name }}</strong>
+          <div class="muted">
+            {% if s.status == 'compiling' %}⏳ компилируется…
+            {% elif s.status == 'error' %}✖ ошибка
+            {% elif s.kind == 'script' %}⚡ скрипт — быстро и детерминированно
+            {% elif s.kind == 'lut' %}🎛 LUT — только цвет, мгновенно
+            {% else %}🎨 генеративный — через Codex{% endif %}
+          </div>
+          <div class="muted small">{{ s.steps|length }} шаг(ов): {{ s.steps|join(' → ')|truncate(110) }}</div>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">Стилей пока нет.</p>
+    {% endif %}
+  </section>
+
+  <aside class="chat">
+    <h3>Новый стиль из описания</h3>
+    <form method="post" action="/styles/new" class="prompt">
+      <input name="name" placeholder="Название, например «Тёплая плёнка»" required>
+      <textarea name="prompt" rows="5" required
+                placeholder="Каждая строка — отдельный шаг:&#10;Тёплый баланс белого&#10;Мягкий контраст, поднятые тени&#10;Лёгкое зерно и виньетка"></textarea>
+      {% if presets %}
+      <div class="presets">
+        <span class="muted small">из пресета:</span>
+        {% for name, text in presets.items() %}
+        <button type="button" class="chip" title="{{ text }}" data-name="{{ name }}" data-prompt="{{ text }}"
+                onclick="this.form.name.value=this.dataset.name; this.form.prompt.value=this.dataset.prompt">{{ name }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <button class="primary">Создать и скомпилировать</button>
+    </form>
+
+    {% if batches %}
+    <h3>Последние пакеты</h3>
+    <ul class="batch-list">
+      {% for b in batches %}
+      <li><a href="/batches/{{ b.id }}">«{{ b.style_name }}» · {{ b.items|length }} фото</a>
+        <span class="muted">{{ b.items|selectattr('status', 'equalto', 'done')|list|length }}/{{ b.items|length }}{% if not b.done %} ⏳{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

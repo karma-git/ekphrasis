@@ -1,0 +1,11 @@
+{% if style.status == 'compiling' %}
+<div class="job running" hx-get="/styles/{{ style.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML">
+  <div class="job-head"><span class="spinner"></span> Codex строит пайплайн: скрипт или генеративный режим…</div>
+  <ol class="job-log">{% for line in log[-16:] %}<li>{{ line }}</li>{% endfor %}</ol>
+</div>
+{% elif style.status == 'error' %}
+<div class="job error"><div class="job-head">✖ Ошибка компиляции: {{ style.error }}</div>
+  <ol class="job-log">{% for line in log[-16:] %}<li>{{ line }}</li>{% endfor %}</ol></div>
+{% elif log %}
+<details class="muted"><summary>Лог компиляции</summary><ol class="job-log">{% for line in log %}<li>{{ line }}</li>{% endfor %}</ol></details>
+{% endif %}
