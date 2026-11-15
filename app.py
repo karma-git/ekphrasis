@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 from PIL import Image
-from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -16,10 +16,12 @@ import codex_runner
 import styles
 import masks
 import tools
-from jobs import JOBS, Job, JobError, photo_busy, start_job
+from jobs import JOBS, LOCK, Job, JobError, photo_busy, start_job
 from core import (
     BASE, DATA, IMAGE_EXTS, PHOTO_LOCKS, add_version, current_version, import_upload, is_valid_image,
     list_photos, load_meta, next_version_n, photo_dir, save_meta, templates,
+    VersionHistoryError, version_chain,
+    get_upload_report, import_uploads, save_upload_report,
 )
 
 app = FastAPI(title="Photo Codex")
@@ -58,7 +60,12 @@ templates.env.globals["adj_ranges"] = tools.ADJ_RANGES  # available in every tem
 
 def codex_edit_fn(prompt: str):
     def fn(job: Job, meta: dict, base: dict, out_name: str) -> tuple[str, dict]:
-        history = [v["prompt"] for v in meta["versions"] if v.get("prompt") and v["n"] <= base["n"]]
+        try:
+            chain = version_chain(meta, base["n"])
+        except VersionHistoryError as exc:
+            raise JobError("История версий повреждена — выберите другую ветку") from exc
+        history = [version["prompt"].strip() for version in chain
+                   if version.get("prompt") and version["prompt"].strip()]
         result = codex_runner.run_edit(DATA / meta["id"], base["file"], out_name, prompt,
                                        history=history, on_log=job.log.append)
         if result.ok and result.output and not is_valid_image(result.output):
@@ -81,11 +88,12 @@ def index(request: Request):
 
 
 @app.post("/upload")
-async def upload(files: list[UploadFile]):
-    ids = [pid for f in files if (pid := import_upload(f.file, f.filename))]
-    if len(ids) == 1:
-        return RedirectResponse(f"/p/{ids[0]}", status_code=303)
-    return RedirectResponse("/", status_code=303)
+async def upload(files: list[UploadFile] = File(default=[])):
+    results = import_uploads(files)
+    if not results:
+        raise HTTPException(400, "Не выбрано ни одного файла")
+    report_id = save_upload_report(results)
+    return RedirectResponse(f"/uploads/{report_id}", status_code=303)
 
 
 @app.get("/p/{pid}", response_class=HTMLResponse)
@@ -101,6 +109,13 @@ def photo_page(request: Request, pid: str, view: int | None = None):
         "job": JOBS.get(pid), "presets": PRESETS, "busy": photo_busy(pid),
         "styles": styles.list_ready_styles(),
     })
+
+
+@app.get("/uploads/{report_id}", response_class=HTMLResponse)
+def upload_report(request: Request, report_id: str):
+    report = get_upload_report(report_id)
+    return templates.TemplateResponse(request, "upload_result.html", {"report": report},
+                                      status_code=200 if report else 404)
 
 
 @app.post("/p/{pid}/edit", response_class=HTMLResponse)
@@ -119,26 +134,39 @@ def status(request: Request, pid: str):
     resp = templates.TemplateResponse(request, "_status.html", {"meta": load_meta(pid), "job": job})
     if job and job.status == "done":
         resp.headers["HX-Refresh"] = "true"  # reload the page to show the new version
-        JOBS.pop(pid, None)
+        with LOCK:
+            if JOBS.get(pid) is job:
+                JOBS.pop(pid, None)
     return resp
 
 
 @app.post("/p/{pid}/current/{n}")
 def set_current(pid: str, n: int):
-    meta = load_meta(pid)
-    if not any(v["n"] == n for v in meta["versions"]):
-        raise HTTPException(404)
-    meta["current"] = n
-    save_meta(meta)
+    lock = PHOTO_LOCKS[pid]
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "Фото сейчас обрабатывается — подождите")
+    try:
+        meta = load_meta(pid)
+        if not any(v["n"] == n for v in meta["versions"]):
+            raise HTTPException(404)
+        meta["current"] = n
+        save_meta(meta)
+    finally:
+        lock.release()
     return RedirectResponse(f"/p/{pid}", status_code=303)
 
 
 @app.post("/p/{pid}/delete")
 def delete(pid: str):
-    if photo_busy(pid):
-        raise HTTPException(409, "photo is being edited")
-    shutil.rmtree(photo_dir(pid))
-    JOBS.pop(pid, None)
+    lock = PHOTO_LOCKS[pid]
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "Фото сейчас обрабатывается — подождите")
+    try:
+        shutil.rmtree(photo_dir(pid))
+        with LOCK:
+            JOBS.pop(pid, None)
+    finally:
+        lock.release()
     return RedirectResponse("/", status_code=303)
 
 
