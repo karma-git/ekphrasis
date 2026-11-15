@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Загрузка — Photo Codex{% endblock %}
+{% block content %}
+<h1>Результат загрузки</h1>
+{% if report %}
+<ul>
+  {% for item in report.results %}
+  <li>
+    <span>{{ item.name }}</span> —
+    {% if item.status == 'uploaded' %}
+    <strong>Загружено</strong> · <a href="/p/{{ item.photo_id }}">Открыть фото</a>
+    {% else %}
+    <strong>Не удалось открыть изображение</strong>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if report.batch_id %}<p><a href="/batches/{{ report.batch_id }}">Открыть пакет</a></p>{% endif %}
+{% else %}
+<p>Отчёт загрузки недоступен. Фото доступны в галерее</p>
+{% endif %}
+<p><a href="/">В галерею</a></p>
+{% endblock %}

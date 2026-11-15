@@ -26,6 +26,8 @@ from core import (
     DATA, IMAGE_EXTS, PHOTO_LOCKS, STYLES, add_version, current_version, import_upload, is_valid_image,
     list_photos, list_styles, load_meta, load_style, new_id, next_version_n, photo_dir, read_json,
     save_style, style_dir, templates,
+    VersionHistoryError, version_chain,
+    import_uploads, save_upload_report,
 )
 
 router = APIRouter()
@@ -113,12 +115,7 @@ def start_compile(sid: str) -> None:
 
 def edit_chain(meta: dict) -> list[dict]:
     """Versions from v0 to the current one, following parent links."""
-    by_n = {v["n"]: v for v in meta["versions"]}
-    chain, v = [], current_version(meta)
-    while v is not None:
-        chain.append(v)
-        v = by_n.get(v["parent"]) if v.get("parent") is not None else None
-    return list(reversed(chain))
+    return version_chain(meta, meta["current"])
 
 
 # ---------- batches (in-memory) ----------
@@ -282,7 +279,10 @@ def styles_page(request: Request):
 @router.post("/styles/from-photo/{pid}")
 def style_from_photo(pid: str, name: str = Form(...)):
     meta = load_meta(pid)
-    chain = edit_chain(meta)
+    try:
+        chain = edit_chain(meta)
+    except VersionHistoryError as exc:
+        raise HTTPException(400, "История версий повреждена — выберите другую ветку") from exc
     steps = [v["prompt"] for v in chain if v.get("prompt")]
     if not steps:
         raise HTTPException(400, "У фото нет правок — сначала отредактируйте его")
@@ -423,15 +423,17 @@ async def apply(request: Request):
     if style["status"] != "ready":
         raise HTTPException(400, "Стиль ещё не готов")
     pids = [str(p) for p in form.getlist("photo_ids")]
-    for f in form.getlist("files"):
-        if isinstance(f, UploadFile) or hasattr(f, "file"):
-            if getattr(f, "filename", ""):
-                pid = import_upload(f.file, f.filename)
-                if pid:
-                    pids.append(pid)
+    results = import_uploads(form.getlist("files"))
+    pids.extend(item["photo_id"] for item in results if item["status"] == "uploaded")
     if not pids:
+        if results:
+            report_id = save_upload_report(results)
+            return RedirectResponse(f"/uploads/{report_id}", status_code=303)
         raise HTTPException(400, "Не выбрано ни одного фото")
     batch = start_batch(style, pids, from_original=form.get("from_original") == "1")
+    if results:
+        report_id = save_upload_report(results, batch.id)
+        return RedirectResponse(f"/uploads/{report_id}", status_code=303)
     return RedirectResponse(f"/batches/{batch.id}", status_code=303)
 
 

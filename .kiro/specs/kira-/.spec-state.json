@@ -1,0 +1,29 @@
+{
+  "decisions": [
+    {
+      "id": "requirements-review",
+      "title": "Утвердить требования первого выпуска?",
+      "options": ["Утвердить требования", "Изменить требования"],
+      "recommended": "Утвердить требования",
+      "answer": "Утвердить требования"
+    },
+    {
+      "id": "design-review",
+      "title": "Утвердить технический подход первого выпуска?",
+      "options": ["Утвердить Design", "Изменить Design"],
+      "recommended": "Утвердить Design",
+      "answer": "Утвердить Design"
+    },
+    {
+      "id": "tasks-review",
+      "title": "Утвердить список задач первого выпуска?",
+      "options": ["Утвердить Tasks", "Изменить Tasks"],
+      "recommended": "Утвердить Tasks",
+      "answer": "Утвердить Tasks"
+    }
+  ],
+  "blocking": null,
+  "context": {
+    "template": "Photo Codex: app.py, core.py, jobs.py и styles.py"
+  }
+}
