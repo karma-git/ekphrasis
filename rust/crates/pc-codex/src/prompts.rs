@@ -1,17 +1,6 @@
-//! Prompt text copied verbatim from codex_runner.py.
-
-pub const EDIT_RULES: &str = r###"Rules:
-- Produce exactly ONE edited image and save it as `{out}` in the current directory.
-- For semantic or creative edits (remove/add objects, change background, relight, retouch,
-  change style) use your built-in image generation tool to edit the image,
-  then copy the generated file to `{out}`.
-- For precise deterministic edits (crop, rotate, flip, resize, brightness, contrast,
-  exposure, saturation, white balance, sharpen, black-and-white, film look) prefer a small
-  Python script with Pillow/numpy and keep the original resolution unless asked otherwise.
-  Python with Pillow and numpy installed: `{python}`
-- Do not modify or delete `{src}` or any other existing file.
-- Finish with one short sentence, in the same language as the user request,
-  describing what you changed."###;
+//! Prompts for Codex. Placeholders like `{src}` are filled once by `runner::format_prompt`;
+//! `{{`/`}}` in a template are literal braces. Values (such as [`RECIPE_OPS`]) are inserted
+//! as-is, so they use single braces.
 
 pub const EDIT_TEMPLATE: &str = r###"You are a photo editor working in the current directory.
 The attached image is the file `{src}`.
@@ -24,10 +13,12 @@ Rules:
 - For semantic or creative edits (remove/add objects, change background, relight, retouch,
   change style) use your built-in image generation tool to edit the image,
   then copy the generated file to `{out}`.
-- For precise deterministic edits (crop, rotate, flip, resize, brightness, contrast,
-  exposure, saturation, white balance, sharpen, black-and-white, film look) prefer a small
-  Python script with Pillow/numpy and keep the original resolution unless asked otherwise.
-  Python with Pillow and numpy installed: `{python}`
+- For precise deterministic edits (crop, straighten, rotate, flip, resize, brightness, contrast,
+  exposure, saturation, white balance, curves, sharpen, black-and-white, film look) do NOT write
+  code. Write a JSON recipe `_recipe.json` = {{"ops": [ ... ]}} with the ops listed below and render it:
+  `{renderer} style-render _recipe.json {src} {out}`
+  Keep the original resolution unless asked otherwise. Recipe ops (run in order):
+{ops}
 - Do not modify or delete `{src}` or any other existing file.
 - Finish with one short sentence, in the same language as the user request,
   describing what you changed.
@@ -51,10 +42,12 @@ Edit image 1 so it gets the same look/treatment as the reference result, adapted
 - For semantic or creative edits (remove/add objects, change background, relight, retouch,
   change style) use your built-in image generation tool to edit the image,
   then copy the generated file to `{out}`.
-- For precise deterministic edits (crop, rotate, flip, resize, brightness, contrast,
-  exposure, saturation, white balance, sharpen, black-and-white, film look) prefer a small
-  Python script with Pillow/numpy and keep the original resolution unless asked otherwise.
-  Python with Pillow and numpy installed: `{python}`
+- For precise deterministic edits (crop, straighten, rotate, flip, resize, brightness, contrast,
+  exposure, saturation, white balance, curves, sharpen, black-and-white, film look) do NOT write
+  code. Write a JSON recipe `_recipe.json` = {{"ops": [ ... ]}} with the ops listed below and render it:
+  `{renderer} style-render _recipe.json {src} {out}`
+  Keep the original resolution unless asked otherwise. Recipe ops (run in order):
+{ops}
 - Do not modify or delete `{src}` or any other existing file.
 - Finish with one short sentence, in the same language as the user request,
   describing what you changed."###;
@@ -96,27 +89,37 @@ Your job:
      "brief": "<2-4 sentences describing the target look precisely enough to reproduce it on other photos>",
      "summary": "<one short sentence in Russian for the UI>",
      "ops": [ ... ]}}
-   `ops` is required when kind is "script" (omit it for "generative"). Ops run in order; colours are 0..1
-   floats; every field except `op` is optional unless marked required; unknown ops or fields are errors.
-   - {{"op":"adjust","exposure":-2..2 (EV),"contrast":-100..100,"highlights":-100..100,"shadows":-100..100,
-      "temperature":-100..100 (+ warmer),"tint":-100..100 (+ magenta),"saturation":-100..100,
-      "vibrance":-100..100}} — the same sliders as the manual editor.
-   - {{"op":"curves","rgb":[[x,y],…],"r":[…],"g":[…],"b":[…]}} — monotone tone curves through 2..32 points
-      in 0..1 (at least one curve; `rgb` first, then per channel). Use it for faded blacks, S-curves, cross-process.
-   - {{"op":"split_toning","shadows":{{"hue":0..360,"sat":0..1}},"highlights":{{"hue":…,"sat":…}},"balance":-1..1}}
-   - {{"op":"bw","mix":[r,g,b] (channel weights, default luminance),"strength":0..1 (default 1)}}
-   - {{"op":"lut","file":"<name>.cube" (required, a .cube file you create in this folder; not style.cube),
-      "strength":0..1}}
-   - {{"op":"vignette","amount":-1..1 (required; negative darkens corners),"radius":0..1.5 (default 0.75,
-      1 = corner),"softness":0.01..1 (default 0.5)}}
-   - {{"op":"grain","amount":0..1 (required, 0.03-0.1 is typical film),"size":0.0001..0.01 (grain cell as a
-      fraction of the long side, default 0.0005),"seed":<integer>}}
-   - {{"op":"sharpen","amount":0..5 (required),"radius_px":0.3..10 (default 1)}}
-   - {{"op":"blur","radius":0..0.05 (required, Gaussian sigma as a fraction of the long side)}}
-   - {{"op":"crop_aspect","aspect":<width/height, required>,"anchor":"center"|"top"|"bottom"|"left"|"right"}}
-   - {{"op":"rotate","degrees":90|180|270 (required, clockwise)}}
-   - {{"op":"flip","h":true|false,"v":true|false}}
-   - {{"op":"resize","max_side":<pixels, required>}} — downscale so the long side fits.
+   `ops` is required when kind is "script" (omit it for "generative").
+{ops}
    The recipe must work on any photo (any size/orientation), so never hardcode pixel positions.
    Keep resolution unless the style is a crop/resize. {test_block}
 Do not modify reference images. Finish with the summary sentence."###;
+
+/// Recipe ops shared by style compilation and precise edits (`pc_imaging::recipe`).
+pub const RECIPE_OPS: &str = r###"   Ops run in order; colours are 0..1 floats; every field except `op` is optional unless marked
+   required; unknown ops or fields are errors.
+   - {"op":"adjust","exposure":-2..2 (EV),"contrast":-100..100,"highlights":-100..100,"shadows":-100..100,
+      "temperature":-100..100 (+ warmer),"tint":-100..100 (+ magenta),"saturation":-100..100,
+      "vibrance":-100..100} — the same sliders as the manual editor.
+   - {"op":"curves","rgb":[[x,y],…],"r":[…],"g":[…],"b":[…]} — monotone tone curves through 2..32 points
+      in 0..1 (at least one curve; `rgb` first, then per channel). Use it for faded blacks, S-curves, cross-process.
+   - {"op":"split_toning","shadows":{"hue":0..360,"sat":0..1},"highlights":{"hue":…,"sat":…},"balance":-1..1}
+   - {"op":"bw","mix":[r,g,b] (channel weights, default luminance),"strength":0..1 (default 1)}
+   - {"op":"lut","file":"<name>.cube" (required, a .cube file you create in this folder; not style.cube),
+      "strength":0..1}
+   - {"op":"vignette","amount":-1..1 (required; negative darkens corners),"radius":0..1.5 (default 0.75,
+      1 = corner),"softness":0.01..1 (default 0.5)}
+   - {"op":"grain","amount":0..1 (required, 0.03-0.1 is typical film),"size":0.0001..0.01 (grain cell as a
+      fraction of the long side, default 0.0005),"seed":<integer>}
+   - {"op":"sharpen","amount":0..5 (required),"radius_px":0.3..10 (default 1)}
+   - {"op":"blur","radius":0..0.05 (required, Gaussian sigma as a fraction of the long side)}
+   - {"op":"crop_aspect","aspect":<width/height, required>,"anchor":"center"|"top"|"bottom"|"left"|"right"}
+   - {"op":"rotate","degrees":90|180|270 (required, clockwise)}
+   - {"op":"flip","h":true|false,"v":true|false}
+   - {"op":"resize","max_side":<pixels, required>} — downscale so the long side fits."###;
+
+/// Extra ops for one-off edits only: they take photo-specific numbers, so styles never use them.
+pub const EDIT_ONLY_OPS: &str = r###"   - {"op":"crop","x":0..1,"y":0..1,"w":0..1,"h":0..1} (all required) — keep this rectangle, as
+      fractions of the current frame (x, y = top-left corner).
+   - {"op":"straighten","degrees":-45..45 (required, clockwise)} — level the horizon; the empty
+      corners are trimmed automatically."###;

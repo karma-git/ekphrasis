@@ -1,19 +1,17 @@
 use fs2::FileExt;
 use image::{DynamicImage, Rgb, RgbImage};
-use pc_codex::prompts::COMPILE_TEMPLATE;
-use pc_codex::python::Python;
-use pc_codex::runner::{format_prompt, run_style_script, CodexRunner, Log, Request};
+use pc_codex::prompts::{COMPILE_TEMPLATE, RECIPE_OPS};
+use pc_codex::runner::{format_prompt, CodexRunner, Log, Request};
 use pc_core::meta::{Extra, StyleMeta};
 use pc_core::store::{branch_history, current_version, new_id, now, Root};
 use pc_core::{Error, Result};
-use pc_imaging::color::{apply_lut, make_chart, read_chart, write_cube, Lut, LUT_SIZE};
+use pc_imaging::color::{apply_lut, write_cube, LUT_SIZE};
 use pc_imaging::recipe::Recipe;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -56,20 +54,10 @@ impl Settings {
     }
 }
 
-/// How a `kind: "script"` style is executed.
-pub enum ScriptEngine {
-    /// Declarative `ops` in `style.json`, run by Rust.
-    Recipe(Recipe),
-    /// Legacy `style.py` from before recipes; needs Python with Pillow/numpy.
-    LegacyPython(Python, PathBuf),
-}
-
 pub struct Styles {
     pub root: Root,
     pub runner: Arc<dyn CodexRunner>,
-    /// Only for legacy `style.py` styles; recipes never need it.
-    pub python: Option<Python>,
-    /// `photo-codex` binary Codex may call to test a recipe (`style-render`).
+    /// `photo-codex` binary Codex calls to render recipes (`style-render`).
     pub renderer: Option<PathBuf>,
     pub logs: Mutex<HashMap<String, Vec<String>>>,
     pub codex_slots: Arc<tokio::sync::Semaphore>,
@@ -77,11 +65,10 @@ pub struct Styles {
     pub photo_locks: Arc<pc_core::locks::PhotoLocks>,
 }
 impl Styles {
-    pub fn new(root: Root, runner: Arc<dyn CodexRunner>, python: Option<Python>) -> Arc<Self> {
+    pub fn new(root: Root, runner: Arc<dyn CodexRunner>) -> Arc<Self> {
         Arc::new(Self {
             root,
             runner,
-            python,
             renderer: None,
             logs: Mutex::new(HashMap::new()),
             codex_slots: Arc::new(tokio::sync::Semaphore::new(2)),
@@ -232,7 +219,7 @@ impl Styles {
         }
         let dir = self.root.style_dir(sid)?;
         match kind {
-            "script" if self.script_engine(sid).is_ok() => {}
+            "script" if self.recipe(sid).is_ok() => {}
             "lut" if dir.join("style.cube").is_file() => {
                 pc_imaging::color::read_cube(&dir.join("style.cube"))?;
             }
@@ -358,6 +345,7 @@ impl Styles {
             COMPILE_TEMPLATE,
             &[
                 ("steps", &steps),
+                ("ops", RECIPE_OPS),
                 ("ref_block", &ref_block),
                 ("test_in", test_in),
                 (
@@ -414,7 +402,7 @@ impl Styles {
             }
         }
         let lut = if kind == "script" {
-            match self.bake_lut(style, cancel.clone()).await {
+            match self.bake_lut(style) {
                 Ok(info) => Some(info),
                 Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
                 Err(e) => Some(json!({"ok":false,"error":e.to_string()})),
@@ -443,27 +431,21 @@ impl Styles {
         Ok(())
     }
 
-    /// The engine for a script style: a recipe if `style.json` has `ops`, else legacy `style.py`.
-    pub fn script_engine(&self, sid: &str) -> Result<ScriptEngine> {
+    /// The recipe of a script style: the `ops` in `style.json`.
+    pub fn recipe(&self, sid: &str) -> Result<Recipe> {
         let dir = self.root.style_dir(sid)?;
         let spec: Value = std::fs::read(dir.join("style.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or(Value::Null);
         if Recipe::has_ops(&spec) {
-            return Recipe::from_value(&spec, &dir).map(ScriptEngine::Recipe);
+            return Recipe::from_value(&spec, &dir);
         }
-        let script = dir.join("style.py");
-        match &self.python {
-            Some(python) if python.has_pillow && script.is_file() => {
-                Ok(ScriptEngine::LegacyPython(python.clone(), script))
-            }
-            _ if script.is_file() => Err(Error::BadInput(
-                "старый стиль со style.py требует Python с Pillow/numpy — перекомпилируйте стиль"
-                    .into(),
-            )),
-            _ => Err(Error::BadInput("у стиля нет рецепта style.json".into())),
-        }
+        Err(Error::BadInput(if dir.join("style.py").is_file() {
+            "старый стиль со style.py больше не поддерживается — перекомпилируйте стиль".into()
+        } else {
+            "у стиля нет рецепта style.json".into()
+        }))
     }
 
     /// Run a script style on `src`, writing a PNG to `out`.
@@ -474,12 +456,7 @@ impl Styles {
         out: &Path,
         cancel: CancellationToken,
     ) -> Result<()> {
-        match self.script_engine(sid)? {
-            ScriptEngine::Recipe(recipe) => render_recipe(recipe, src, out, cancel).await,
-            ScriptEngine::LegacyPython(python, script) => {
-                run_style_script(&python, &script, src, out, Duration::from_secs(120), cancel).await
-            }
-        }
+        render_recipe(self.recipe(sid)?, src, out, cancel).await
     }
 
     fn test_block(&self, test_in: &str, reference: Option<&str>) -> String {
@@ -541,17 +518,11 @@ impl Styles {
         Ok(())
     }
 
-    pub async fn bake_lut(&self, style: &StyleMeta, cancel: CancellationToken) -> Result<Value> {
+    pub fn bake_lut(&self, style: &StyleMeta) -> Result<Value> {
         let dir = self.root.style_dir(&style.id)?;
-        let (lut, partial) = match self.script_engine(&style.id)? {
-            ScriptEngine::Recipe(recipe) => {
-                let partial = !recipe.is_color_only();
-                (recipe.bake_lut(LUT_SIZE)?, partial)
-            }
-            ScriptEngine::LegacyPython(python, script) => {
-                (bake_legacy(&python, &script, &dir, cancel).await?, false)
-            }
-        };
+        let recipe = self.recipe(&style.id)?;
+        let partial = !recipe.is_color_only();
+        let lut = recipe.bake_lut(LUT_SIZE)?;
         write_cube(&dir.join("style.cube"), &lut, &style.name)?;
         let mut info = json!({"ok":true,"file":"style.cube","size":LUT_SIZE});
         if partial {
@@ -615,38 +586,6 @@ pub async fn render_recipe(
         _ = cancel.cancelled() => Err(Error::Cancelled("Отменено".into())),
         r = task => r.map_err(|e| Error::Image(e.to_string()))?,
     }
-}
-
-/// Bake a legacy `style.py` by running it on a colour chart.
-async fn bake_legacy(
-    python: &Python,
-    script: &Path,
-    dir: &Path,
-    cancel: CancellationToken,
-) -> Result<Lut> {
-    let (input, output) = (dir.join("_lut_chart.png"), dir.join("_lut_chart_out.png"));
-    make_chart(LUT_SIZE)?
-        .save(&input)
-        .map_err(|e| Error::Image(e.to_string()))?;
-    let result = async {
-        run_style_script(
-            python,
-            script,
-            &input,
-            &output,
-            Duration::from_secs(120),
-            cancel,
-        )
-        .await?;
-        let processed = image::open(&output).map_err(|e| Error::Image(e.to_string()))?;
-        read_chart(&processed, LUT_SIZE)?.ok_or_else(|| {
-            Error::BadInput("стиль меняет геометрию кадра — LUT описывает только цвет".into())
-        })
-    }
-    .await;
-    let _ = std::fs::remove_file(input);
-    let _ = std::fs::remove_file(output);
-    result
 }
 
 pub struct StyleGuard(std::fs::File);

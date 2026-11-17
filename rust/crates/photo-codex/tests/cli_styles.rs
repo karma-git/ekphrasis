@@ -31,7 +31,6 @@ fn command(t: &TestRoot) -> Command {
     .unwrap();
     c.env("PATH", path)
         .env("OPENAI_API_KEY", "fake-test-key")
-        .env("PHOTO_CODEX_PYTHON", "/missing/python")
         .env_remove("PHOTO_CODEX_ROOT")
         .arg("--root")
         .arg(t.path())
@@ -49,7 +48,7 @@ fn json(t: &TestRoot, args: &[&str]) -> Value {
 }
 
 #[test]
-fn styles_list_show_create_and_compile_recipe_without_python() {
+fn styles_list_show_create_and_compile_recipe() {
     let t = fixture_root();
     fake_codex(&t);
     assert_eq!(json(&t, &["styles", "list"]).as_array().unwrap().len(), 1);

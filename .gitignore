@@ -5,9 +5,6 @@ models/
 _fill/
 
 # environment
-.venv/
-__pycache__/
-*.pyc
 *.part
 *.tmp
 

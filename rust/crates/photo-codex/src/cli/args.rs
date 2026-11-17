@@ -41,7 +41,7 @@ pub enum Command {
     },
     /// Run the MCP server over stdio.
     Mcp,
-    /// Check codex, Python with Pillow/numpy, models and write access to data/.
+    /// Check codex, models and write access to data/.
     Doctor,
     /// Gallery operations.
     #[command(subcommand)]
@@ -87,7 +87,7 @@ pub enum Command {
     /// Styles and batches.
     #[command(subcommand)]
     Styles(StylesCmd),
-    /// Render a style recipe (`style.json` with `ops`) on one image; used by Codex to test recipes.
+    /// Render a recipe (`ops` JSON) on one image; Codex uses it for styles and precise edits.
     #[command(hide = true)]
     StyleRender {
         recipe: PathBuf,

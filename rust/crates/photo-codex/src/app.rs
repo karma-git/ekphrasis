@@ -42,11 +42,10 @@ impl App {
             base,
             Box::new(move |ctx, meta, base, out| {
                 let dir = root.photo_dir(&meta.id)?;
-                let python = pc_codex::python::detect(root.base());
                 let history = branch_history(meta, base.n)?;
                 let request = Request::new(
                     &dir,
-                    edit_prompt(&base.file, out, &text, &history, python.as_ref()),
+                    edit_prompt(&base.file, out, &text, &history, renderer().as_deref()),
                     vec![dir.join(&base.file)],
                 );
                 let sink = ctx.clone();
@@ -85,13 +84,11 @@ impl App {
     }
 
     pub fn new(root: Root) -> pc_core::Result<Self> {
-        let python = pc_codex::python::detect(root.base());
         let segmenter = Arc::new(pc_masks::runtime::OrtSegmenter::new(root.clone()));
         Self::with_dependencies(
             root,
             Arc::new(pc_codex::runner::ProcessRunner::default()),
             segmenter,
-            python,
         )
     }
 
@@ -99,20 +96,16 @@ impl App {
         root: Root,
         runner: Arc<dyn pc_codex::runner::CodexRunner>,
         segmenter: Arc<dyn pc_masks::runtime::Segmenter>,
-        python: Option<pc_codex::python::Python>,
     ) -> pc_core::Result<Self> {
         root.ensure_dirs()?;
         let jobs = JobRegistry::new(root.clone(), PhotoLocks::new());
-        let mut styles = pc_styles::service::Styles::new(root.clone(), Arc::clone(&runner), python);
+        let mut styles = pc_styles::service::Styles::new(root.clone(), Arc::clone(&runner));
         Arc::get_mut(&mut styles)
             .expect("new style service")
             .photo_locks = Arc::clone(jobs.locks());
-        // Codex tests style recipes with `photo-codex style-render`; only offer a real binary.
         Arc::get_mut(&mut styles)
             .expect("new style service")
-            .renderer = std::env::current_exe()
-            .ok()
-            .filter(|p| p.file_stem().is_some_and(|s| s == "photo-codex"));
+            .renderer = renderer();
         let batches = pc_styles::batches::Batches::new(Arc::clone(&styles));
         Ok(Self {
             root,
@@ -123,4 +116,12 @@ impl App {
             segmenter,
         })
     }
+}
+
+/// The `photo-codex` binary Codex calls to render recipes (`style-render`).
+/// Only a real binary qualifies: under `cargo test` the current exe is a test harness.
+pub fn renderer() -> Option<std::path::PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .filter(|p| p.file_stem().is_some_and(|s| s == "photo-codex"))
 }

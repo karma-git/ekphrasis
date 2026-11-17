@@ -20,7 +20,7 @@
       <figure><img src="/styles/{{ style.id }}/img/{{ style.sample }}"><figcaption>тестовое изображение</figcaption></figure>
       {% endif %}
       {% if has_test %}
-      <figure><img src="/styles/{{ style.id }}/img/style_test.png?t={{ style.compiled }}"><figcaption>результат style.py</figcaption></figure>
+      <figure><img src="/styles/{{ style.id }}/img/style_test.png?t={{ style.compiled }}"><figcaption>результат рецепта</figcaption></figure>
       {% endif %}
     </div>
 
@@ -32,7 +32,7 @@
     <h3>Как применяется</h3>
     <form method="post" action="/styles/{{ style.id }}/kind" class="kinds">
       <label><input type="radio" name="kind" value="script" {% if style.kind == 'script' %}checked{% endif %} {% if not script %}disabled{% endif %} onchange="this.form.submit()">
-        ⚡ скрипт style.py — локально, секунды, одинаково на всех фото</label>
+        ⚡ рецепт style.json — локально, секунды, одинаково на всех фото</label>
       <label><input type="radio" name="kind" value="lut" {% if style.kind == 'lut' %}checked{% endif %} {% if not has_lut %}disabled{% endif %} onchange="this.form.submit()">
         🎛 только LUT — чистый цвет/тон без зерна, виньетки и кропа; мгновенно</label>
       <label><input type="radio" name="kind" value="generative" {% if style.kind == 'generative' %}checked{% endif %} onchange="this.form.submit()">
@@ -46,7 +46,7 @@
       <span class="muted small">для Lightroom / Photoshop / DaVinci / ffmpeg
         {% if style.lut and style.lut.mae is defined %}· отличие от полного скрипта ≈ {{ style.lut.mae }}/255 (зерно, виньетка){% endif %}</span>
       {% else %}
-      <form method="post" action="/styles/{{ style.id }}/bake-lut" class="row"><button>Запечь LUT из style.py</button></form>
+      <form method="post" action="/styles/{{ style.id }}/bake-lut" class="row"><button>Запечь LUT из рецепта</button></form>
       <span class="muted small">{% if style.lut and style.lut.error %}{{ style.lut.error }}{% endif %}</span>
       {% endif %}
     </div>
@@ -73,7 +73,7 @@
     {% endif %}
     {% if style.summary %}<p>{{ style.summary }}</p>{% endif %}
     <details><summary>Описание стиля для Codex</summary><p class="brief">{{ style.brief }}</p></details>
-    {% if script %}<details><summary>style.py</summary><pre class="code">{{ script }}</pre></details>{% endif %}
+    {% if script %}<details><summary>style.json</summary><pre class="code">{{ script }}</pre></details>{% endif %}
     {% endif %}
 
     <div id="style-status">{% include "_style_status.html" %}</div>

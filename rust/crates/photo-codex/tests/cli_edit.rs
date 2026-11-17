@@ -27,7 +27,6 @@ fn raw_cmd(t: &TestRoot) -> std::process::Command {
     .unwrap();
     c.env("PATH", path)
         .env("OPENAI_API_KEY", "fake-test-key")
-        .env("PHOTO_CODEX_PYTHON", "/missing/python")
         .env_remove("PHOTO_CODEX_ROOT")
         .arg("--root")
         .arg(t.path());
@@ -76,10 +75,43 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Готов
     assert!(prompt.contains("- убери людей"));
     assert!(!prompt.contains("- добавь зерно"));
     assert!(!prompt.contains("- сделай теплее"));
-    assert!(prompt.contains("Do NOT use Pillow"));
+    // The real binary offers itself as the recipe renderer instead of Python.
+    assert!(prompt.contains("style-render _recipe.json v2.png v4.png`"));
+    assert!(!prompt.to_lowercase().contains("pillow"));
     assert!(std::fs::read_to_string(dir.join("args.txt"))
         .unwrap()
         .contains("-m\ntest-model"));
+}
+
+#[test]
+fn precise_edit_renders_a_recipe_with_the_binary_from_the_prompt() {
+    let t = fixture_root();
+    fake(
+        &t,
+        r#"
+echo '{"ops":[{"op":"straighten","degrees":3},{"op":"crop","x":0.1,"y":0.1,"w":0.5,"h":0.5},{"op":"adjust","exposure":0.3}]}' >_recipe.json
+render=$(/usr/bin/grep -o '[^`]*style-render _recipe.json [^`]*' prompt.txt)
+/bin/sh -c "$render" || exit 9
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Выровнял и обрезал"}}'
+"#,
+    );
+    let out = cmd(&t)
+        .args(["--json", "edit", PID, "выровняй горизонт и обрежь"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let dir = t.path().join("data").join(PID);
+    let before = image::open(dir.join("v3.png")).unwrap();
+    let after = image::open(dir.join("v4.png")).unwrap();
+    assert!(after.width() < before.width() / 2 + 1 && after.height() < before.height() / 2 + 1);
+    assert!(
+        !dir.join("_recipe.json").exists(),
+        "scratch recipe must be removed"
+    );
 }
 
 #[test]

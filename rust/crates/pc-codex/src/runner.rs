@@ -13,7 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
-use crate::{prompts, python::Python};
+use crate::prompts;
 
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 pub type RunFuture<'a> = Pin<Box<dyn Future<Output = Result<CodexRun>> + Send + 'a>>;
@@ -283,7 +283,7 @@ pub fn edit_prompt(
     out: &str,
     request: &str,
     history: &[String],
-    python: Option<&Python>,
+    renderer: Option<&Path>,
 ) -> String {
     let history = if history.is_empty() {
         String::new()
@@ -297,25 +297,35 @@ pub fn edit_prompt(
                 .join("\n")
         )
     };
-    let interpreter = python
-        .filter(|p| p.has_pillow)
-        .map(|p| p.path.display().to_string())
-        .unwrap_or_else(|| "unavailable".into());
+    let bin = renderer.map_or_else(|| "unavailable".into(), |p| p.display().to_string());
+    let ops = edit_ops();
     let mut prompt = format_prompt(
         prompts::EDIT_TEMPLATE,
         &[
             ("src", src),
             ("out", out),
             ("request", request.trim()),
-            ("python", &interpreter),
+            ("renderer", &bin),
+            ("ops", &ops),
             ("history", &history),
         ],
     );
-    if !python.is_some_and(|p| p.has_pillow) {
-        prompt.push_str("\nPython with Pillow/numpy is unavailable. Do NOT use Pillow or Python scripts. Use only the built-in image generation tool.\n");
+    if renderer.is_none() {
+        prompt.push_str(NO_RENDERER);
     }
     prompt
 }
+
+/// Appended when there is no `photo-codex` binary to render recipes with.
+pub const NO_RENDERER: &str = "\nThe recipe renderer is unavailable. Do NOT write code or recipes. Use only the built-in image generation tool.\n";
+
+/// Ops a one-off edit recipe may use: the style ops plus photo-specific crop and straighten.
+pub fn edit_ops() -> String {
+    format!("{}\n{}", prompts::RECIPE_OPS, prompts::EDIT_ONLY_OPS)
+}
+
+/// Scratch recipe Codex writes next to the photo for precise edits; removed after the run.
+pub const EDIT_RECIPE: &str = "_recipe.json";
 
 /// Python-style placeholders, substituted once so user text cannot inject a second placeholder.
 pub fn format_prompt(template: &str, values: &[(&str, &str)]) -> String {
@@ -399,6 +409,7 @@ pub fn finish_edit(
     generated: Option<&Path>,
     log: Option<&Log>,
 ) -> Result<PathBuf> {
+    let _ = std::fs::remove_file(workdir.join(EDIT_RECIPE));
     if run.returncode != Some(0) {
         return Err(Error::Codex(format!(
             "codex exited with code {:?}",
@@ -443,58 +454,4 @@ pub fn finish_edit(
     }
     image::open(&path).map_err(|e| Error::Image(format!("no valid output image produced: {e}")))?;
     Ok(path)
-}
-
-pub async fn run_style_script(
-    python: &Python,
-    script: &Path,
-    src: &Path,
-    out: &Path,
-    timeout: Duration,
-    cancel: CancellationToken,
-) -> Result<()> {
-    if !python.has_pillow {
-        return Err(Error::Codex("Python with Pillow/numpy unavailable".into()));
-    }
-    let script = std::fs::canonicalize(script)?;
-    let src = std::fs::canonicalize(src)?;
-    let out = std::path::absolute(out)?;
-    let mut command = Command::new(&python.path);
-    command
-        .arg("-I")
-        .arg(&script)
-        .arg(&src)
-        .arg(&out)
-        .current_dir(script.parent().expect("script parent"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    isolate(&mut command);
-    let mut child = command.spawn()?;
-    let mut stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let io = async {
-        use tokio::io::AsyncReadExt;
-        let (mut a, mut b) = (Vec::new(), Vec::new());
-        tokio::try_join!(stdout.read_to_end(&mut a), stderr.read_to_end(&mut b))?;
-        let status = child.wait().await?;
-        if !status.success() {
-            return Err(Error::Codex(short(
-                &String::from_utf8_lossy(if b.is_empty() { &a } else { &b }),
-                400,
-            )));
-        }
-        image::open(&out).map_err(|e| Error::Image(e.to_string()))?;
-        Ok::<_, Error>(())
-    };
-    let result = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Err(Error::Cancelled("Отменено".into())),
-        r = tokio::time::timeout(timeout,io) => r.unwrap_or_else(|_|Err(Error::Codex("style.py timed out".into()))),
-    };
-    if result.is_err() {
-        terminate(&mut child).await;
-        let _ = std::fs::remove_file(out);
-    }
-    result
 }

@@ -12,7 +12,10 @@
 //!
 //! Ops run in order. Colour ops (`adjust`, `curves`, `split_toning`, `bw`, `lut`) are
 //! per-pixel and can be baked into a 3D LUT; spatial ops (`vignette`, `grain`, `sharpen`,
-//! `blur`) and geometry (`crop_aspect`, `rotate`, `flip`, `resize`) cannot.
+//! `blur`) and geometry (`crop_aspect`, `crop`, `straighten`, `rotate`, `flip`, `resize`) cannot.
+//!
+//! The same ops drive Codex's precise one-off edits (`photo-codex style-render`), so no
+//! Python is needed anywhere.
 
 use std::path::Path;
 
@@ -23,7 +26,8 @@ use serde_json::Value;
 
 use crate::adjust::{adjust_pixel, luma, AdjValues};
 use crate::color::{read_cube, Lut};
-use crate::geometry::{fit_long_side, normalize, py_round};
+use crate::geometry::{fit_long_side, inscribed_rect, normalize, py_round, rotated_canvas};
+use crate::ops::Ops;
 
 /// Format version written by the compile prompt.
 pub const RECIPE_VERSION: u64 = 2;
@@ -98,6 +102,15 @@ enum RawOp {
         aspect: f32,
         #[serde(default)]
         anchor: Anchor,
+    },
+    Crop {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
+    Straighten {
+        degrees: f32,
     },
     Rotate {
         degrees: f32,
@@ -185,6 +198,15 @@ pub enum Op {
         aspect: f32,
         anchor: Anchor,
     },
+    /// Fractions of the current frame: left, top, width, height.
+    Crop {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
+    /// Clockwise rotation by a small angle, cropped to the largest rectangle without empty corners.
+    Straighten(f32),
     Rotate(u32),
     Flip {
         h: bool,
@@ -389,25 +411,55 @@ impl Recipe {
                         }
                     }
                 }
+                Op::Crop { x, y, w, h } => {
+                    let (fw, fh) = (work.width() as f32, work.height() as f32);
+                    let x0 = ((x * fw).round() as u32).min(work.width() - 1);
+                    let y0 = ((y * fh).round() as u32).min(work.height() - 1);
+                    let cw = ((w * fw).round() as u32).clamp(1, work.width() - x0);
+                    let ch = ((h * fh).round() as u32).clamp(1, work.height() - y0);
+                    work = imageops::crop_imm(&work, x0, y0, cw, ch).to_image();
+                    alpha = alpha.map(|a| imageops::crop_imm(&a, x0, y0, cw, ch).to_image());
+                }
+                Op::Straighten(degrees) => {
+                    // Same resampling as the manual straighten slider, then trim the empty corners.
+                    let (w, h) = (f64::from(work.width()), f64::from(work.height()));
+                    let ops = Ops {
+                        rotate: f64::from(degrees).rem_euclid(360.0),
+                        ..Ops::default()
+                    };
+                    let canvas = rotated_canvas(&assemble(&work, alpha.as_ref()), &ops);
+                    let (iw, ih) = inscribed_rect(w, h, f64::from(degrees));
+                    let (cw, ch) = (
+                        (iw.floor() as u32).clamp(1, canvas.width()),
+                        (ih.floor() as u32).clamp(1, canvas.height()),
+                    );
+                    let x0 = (canvas.width() - cw) / 2;
+                    let y0 = (canvas.height() - ch) / 2;
+                    (work, alpha) = split(canvas.crop_imm(x0, y0, cw, ch));
+                }
                 Op::Resize(side) => {
                     // Resize through the Pillow-compatible 8-bit path, like manual tools.
                     let current = assemble(&work, alpha.as_ref());
-                    let resized = fit_long_side(current, side);
-                    alpha = match &resized {
-                        DynamicImage::ImageRgba8(rgba) => {
-                            Some(ImageBuffer::from_fn(rgba.width(), rgba.height(), |x, y| {
-                                image::Luma([rgba.get_pixel(x, y)[3]])
-                            }))
-                        }
-                        _ => None,
-                    };
-                    work = resized.to_rgb32f();
+                    (work, alpha) = split(fit_long_side(current, side));
                 }
                 _ => unreachable!("colour ops handled above"),
             }
         }
         assemble(&work, alpha.as_ref())
     }
+}
+
+/// Back to the float working image plus an optional alpha plane.
+fn split(im: DynamicImage) -> (Rgb32FImage, Option<image::GrayImage>) {
+    let alpha = match &im {
+        DynamicImage::ImageRgba8(rgba) => {
+            Some(ImageBuffer::from_fn(rgba.width(), rgba.height(), |x, y| {
+                image::Luma([rgba.get_pixel(x, y)[3]])
+            }))
+        }
+        _ => None,
+    };
+    (im.to_rgb32f(), alpha)
 }
 
 fn assemble(work: &Rgb32FImage, alpha: Option<&image::GrayImage>) -> DynamicImage {
@@ -543,6 +595,31 @@ fn resolve(op: RawOp, dir: &Path) -> Result<Op> {
             Op::CropAspect {
                 aspect: aspect.clamp(0.05, 20.0),
                 anchor,
+            }
+        }
+        RawOp::Crop { x, y, w, h } => {
+            let x = finite("x", x)?.clamp(0.0, 1.0);
+            let y = finite("y", y)?.clamp(0.0, 1.0);
+            let w = finite("w", w)?.min(1.0 - x);
+            let h = finite("h", h)?.min(1.0 - y);
+            if w <= 0.001 || h <= 0.001 {
+                return Err(bad(
+                    "crop must keep a non-empty area (x, y, w, h are fractions 0..1)",
+                ));
+            }
+            Op::Crop { x, y, w, h }
+        }
+        RawOp::Straighten { degrees } => {
+            let d = finite("degrees", degrees)?;
+            if d.abs() > 45.0 {
+                return Err(bad(
+                    "straighten supports -45..45 degrees; use rotate for 90° turns",
+                ));
+            }
+            if d.abs() < 1e-3 {
+                Op::Flip { h: false, v: false }
+            } else {
+                Op::Straighten(d)
             }
         }
         RawOp::Rotate { degrees } => {
@@ -792,6 +869,9 @@ mod tests {
         assert!(recipe(json!([{"op": "rotate", "degrees": 12}])).is_err());
         assert!(recipe(json!([{"op": "curves"}])).is_err());
         assert!(recipe(json!([{"op": "crop_aspect", "aspect": 0}])).is_err());
+        assert!(recipe(json!([{"op": "crop", "x": 0.5, "y": 0, "w": 0, "h": 1}])).is_err());
+        assert!(recipe(json!([{"op": "crop", "x": 0, "y": 0, "w": 1}])).is_err());
+        assert!(recipe(json!([{"op": "straighten", "degrees": 60}])).is_err());
         assert!(recipe(json!([{"op": "lut", "file": "../x.cube"}])).is_err());
         assert!(recipe(json!([{"op": "lut", "file": "style.cube"}])).is_err());
         assert!(Recipe::from_value(&json!({"kind": "script"}), Path::new(".")).is_err());
@@ -925,5 +1005,47 @@ mod tests {
             .unwrap()
             .ops[0]
             .is_color());
+    }
+
+    #[test]
+    fn crop_takes_fractions_of_the_frame() {
+        let r = recipe(json!([{"op": "crop", "x": 0.25, "y": 0.5, "w": 0.5, "h": 0.5}])).unwrap();
+        let src = gradient(200, 100);
+        let out = r.apply(&src);
+        assert_eq!((out.width(), out.height()), (100, 50));
+        assert_eq!(
+            out.to_rgb8().get_pixel(0, 0),
+            src.to_rgb8().get_pixel(50, 50)
+        );
+    }
+
+    #[test]
+    fn straighten_trims_empty_corners_and_keeps_alpha() {
+        let r = recipe(json!([{"op": "straighten", "degrees": 5}])).unwrap();
+        let src =
+            DynamicImage::ImageRgba8(RgbaImage::from_pixel(300, 200, Rgba([200, 100, 50, 255])));
+        let out = r.apply(&src);
+        let (iw, ih) = inscribed_rect(300.0, 200.0, 5.0);
+        assert_eq!(
+            (out.width(), out.height()),
+            (iw.floor() as u32, ih.floor() as u32)
+        );
+        assert!(out.width() < 300 && out.height() < 200);
+        let rgba = out.to_rgba8();
+        for (x, y) in [
+            (0, 0),
+            (out.width() - 1, 0),
+            (0, out.height() - 1),
+            (out.width() - 1, out.height() - 1),
+        ] {
+            assert_eq!(rgba.get_pixel(x, y)[3], 255, "corner ({x},{y}) is empty");
+        }
+        assert!(
+            recipe(json!([{"op": "straighten", "degrees": 0}]))
+                .unwrap()
+                .apply(&src)
+                .width()
+                == 300
+        );
     }
 }

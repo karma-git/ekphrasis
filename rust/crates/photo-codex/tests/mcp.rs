@@ -76,8 +76,8 @@ fn payload(result: rmcp::model::CallToolResult) -> Value {
 async fn all_thirteen_tools_through_rmcp_and_failed_calls_preserve_files() {
     let root = fixture_root();
     let output = test_root();
-    let app = App::with_dependencies(Root::new(root.path()), Arc::new(Fake), Arc::new(Fake), None)
-        .unwrap();
+    let app =
+        App::with_dependencies(Root::new(root.path()), Arc::new(Fake), Arc::new(Fake)).unwrap();
     let server = McpServer::new(app.clone());
     let (server_io, client_io) = tokio::io::duplex(65536);
     let server_task = tokio::spawn(async move {

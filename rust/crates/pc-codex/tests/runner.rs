@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use pc_codex::runner::{
-    edit_prompt, finish_edit, run_style_script, CodexRun, CodexRunner, Log, ProcessRunner, Request,
+    edit_prompt, finish_edit, CodexRun, CodexRunner, Log, ProcessRunner, Request,
 };
 use pc_core::testing::{fixture_root, test_root, TestRoot};
 use tokio_util::sync::CancellationToken;
@@ -152,72 +152,23 @@ fn fallback_is_fresh_and_uses_thread_directory() {
 }
 
 #[test]
-fn prompt_limits_history_and_disables_pillow() {
+fn prompt_limits_history_and_uses_recipes_instead_of_code() {
     let history: Vec<_> = (0..12).map(|i| format!("edit-{i}")).collect();
     let prompt = edit_prompt("src.png", "out.png", "keep {src}", &history, None);
     assert!(prompt.contains("User request:\nkeep {src}"));
     assert!(!prompt.contains("- edit-3\n"));
     assert!(prompt.contains("- edit-4\n"));
-    assert!(prompt.contains("Do NOT use Pillow"));
-    let py = pc_codex::python::Python {
-        path: "/python".into(),
-        has_pillow: true,
-    };
-    assert!(!edit_prompt("s", "o", "r", &[], Some(&py)).contains("Do NOT use Pillow"));
-}
-
-#[tokio::test]
-async fn style_script_success_error_and_timeout() {
-    let t = fixture_root();
-    let source = t.path().join("data/a1b2c3d4e5f6/v1.png");
-    let output = t.path().join("output.png");
-    let script = t.path().join("style.py");
-    std::fs::write(
-        &script,
-        "import shutil,sys\nshutil.copyfile(sys.argv[1],sys.argv[2])\n",
-    )
-    .unwrap();
-    let py = pc_codex::python::Python {
-        path: Path::new("/usr/bin/python3").into(),
-        has_pillow: true,
-    };
-    run_style_script(
-        &py,
-        &script,
-        &source,
-        &output,
-        Duration::from_secs(3),
-        CancellationToken::new(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        std::fs::read(&source).unwrap(),
-        std::fs::read(&output).unwrap()
+    assert!(prompt.contains("recipe renderer is unavailable"));
+    let prompt = edit_prompt(
+        "s.png",
+        "o.png",
+        "r",
+        &[],
+        Some(Path::new("/bin/photo-codex")),
     );
-    std::fs::write(&script, "raise RuntimeError('test error')\n").unwrap();
-    assert!(run_style_script(
-        &py,
-        &script,
-        &source,
-        &output,
-        Duration::from_secs(3),
-        CancellationToken::new()
-    )
-    .await
-    .is_err());
-    assert!(!output.exists());
-    std::fs::write(&script, "import time\ntime.sleep(30)\n").unwrap();
-    assert!(run_style_script(
-        &py,
-        &script,
-        &source,
-        &output,
-        Duration::from_millis(50),
-        CancellationToken::new()
-    )
-    .await
-    .unwrap_err()
-    .to_string()
-    .contains("timed out"));
+    assert!(!prompt.contains("unavailable"));
+    assert!(prompt.contains("`/bin/photo-codex style-render _recipe.json s.png o.png`"));
+    assert!(prompt.contains(r#"{"op":"straighten""#));
+    assert!(prompt.contains(r#"{"ops": [ ... ]}"#));
+    assert!(!prompt.to_lowercase().contains("pillow"));
 }

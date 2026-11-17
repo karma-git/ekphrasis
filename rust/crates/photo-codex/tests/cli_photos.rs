@@ -114,7 +114,7 @@ fn doctor_reports_checks() {
         .collect();
     assert_eq!(
         names,
-        ["codex", "python", "detector", "people", "subject", "lama", "data"]
+        ["codex", "detector", "people", "subject", "lama", "data"]
     );
     let data = checks
         .as_array()
