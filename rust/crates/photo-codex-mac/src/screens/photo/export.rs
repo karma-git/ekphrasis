@@ -216,15 +216,20 @@ where
 pub fn view(form: &Export, shown: u32) -> Element<'_, Message> {
     let wrap = |m: Msg| Message::Photo(PhotoMsg::Export(m));
     let mut col = column![
-        text(crate::trf!("Экспорт v{shown}", "Export v{shown}")).size(20),
+        text(crate::trf!("Экспорт v{shown}", "Export v{shown}"))
+            .size(crate::theme::HEADING)
+            .font(crate::theme::STRONG),
         row![
             text(crate::i18n::tr("Формат")).width(150),
             pick_list(Fmt::ALL, Some(form.fmt), move |f| wrap(Msg::Format(f)))
+                .style(crate::theme::pick)
+                .menu_style(crate::theme::menu)
         ]
         .align_y(Alignment::Center),
         row![
             text(crate::i18n::tr("Качество")).width(150),
             text_input("92", &form.quality)
+                .style(crate::theme::input)
                 .on_input(move |s| wrap(Msg::Quality(s)))
                 .width(120)
         ]
@@ -232,12 +237,13 @@ pub fn view(form: &Export, shown: u32) -> Element<'_, Message> {
         row![
             text(crate::i18n::tr("Длинная сторона")).width(150),
             text_input(crate::i18n::tr("как есть"), &form.max_side)
+                .style(crate::theme::input)
                 .on_input(move |s| wrap(Msg::MaxSide(s)))
                 .width(120)
         ]
         .align_y(Alignment::Center),
         text(crate::i18n::tr("Версия в дереве не меняется."))
-            .size(13)
+            .size(12.0)
             .style(muted),
     ]
     .spacing(12);

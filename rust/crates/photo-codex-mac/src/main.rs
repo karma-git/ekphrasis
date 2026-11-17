@@ -17,6 +17,7 @@ mod native_preview;
 mod screens;
 mod server;
 mod settings;
+mod shots;
 #[cfg(test)]
 mod testing;
 mod theme;
@@ -54,6 +55,10 @@ fn main() -> iced::Result {
         .theme(app::State::theme)
         .subscription(app::State::subscription)
         .window(window_settings())
+        .settings(iced::Settings {
+            default_text_size: theme::TEXT.into(),
+            ..iced::Settings::default()
+        })
         .antialiasing(true)
         .run()
 }

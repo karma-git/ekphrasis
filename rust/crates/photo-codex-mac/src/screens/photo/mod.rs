@@ -569,7 +569,10 @@ impl PhotoScreen {
             button(text(crate::i18n::tr("← Галерея")))
                 .style(theme::flat)
                 .on_press(Message::Nav(Route::Gallery)),
-            text(meta.name.as_str()).size(16).width(Length::Fill),
+            text(meta.name.as_str())
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG)
+                .width(Length::Fill),
             text(crate::trf!(
                 "версия v{}{}",
                 "version v{}{}",
@@ -772,7 +775,7 @@ impl PhotoScreen {
     fn versions<'a>(&'a self, ctx: &'a Ctx, meta: &'a PhotoMeta) -> Element<'a, Message> {
         let mut strip = Row::new().spacing(8);
         for v in &meta.versions {
-            let label = text(format!("v{}", v.n)).size(12);
+            let label = text(format!("v{}", v.n)).size(crate::theme::SMALL);
             let thumb: Element<'_, Message> = match ctx.cache.cached_thumb(&self.pid, &v.file) {
                 Some(h) => image(h)
                     .content_fit(ContentFit::Cover)
@@ -802,7 +805,9 @@ impl PhotoScreen {
                 .unwrap_or_else(|| crate::i18n::tr("Оригинал").into());
             strip = strip.push(tooltip(
                 card,
-                container(text(tip).size(12)).padding(6).style(theme::card),
+                container(text(tip).size(crate::theme::SMALL))
+                    .padding(6)
+                    .style(theme::card),
                 tooltip::Position::Top,
             ));
         }
@@ -834,16 +839,16 @@ impl PhotoScreen {
                 .map_or(String::new(), |s| crate::trf!(" · {s} с", " · {s} s"));
             history = history.push(
                 column![
-                    container(text(v.prompt.clone().unwrap_or_default()).size(14))
+                    container(text(v.prompt.clone().unwrap_or_default()).size(crate::theme::TEXT))
                         .padding(8)
                         .style(theme::bubble),
                     row![
-                        button(text(format!("v{}", v.n)).size(13))
+                        button(text(format!("v{}", v.n)).size(12.0))
                             .style(theme::flat)
                             .padding(0)
                             .on_press(Message::Photo(Msg::Show(v.n))),
                         text(format!("{parent} · {}{seconds}", v.reply))
-                            .size(13)
+                            .size(12.0)
                             .style(muted)
                     ]
                     .spacing(4)
@@ -854,7 +859,7 @@ impl PhotoScreen {
         if !any {
             history = history.push(
                 text(crate::i18n::tr("Опишите, что сделать с фото. Codex сам решит: точная правка рецептом (кроп, горизонт, цвет, экспозиция) или генеративная через встроенный image generation."))
-                    .size(14)
+                    .size(crate::theme::TEXT)
                     .style(muted),
             );
         }
@@ -863,6 +868,7 @@ impl PhotoScreen {
         }
 
         let editor = text_editor(&self.prompt)
+            .style(crate::theme::editor)
             .placeholder(crate::i18n::tr(
                 "Например: убери провода с неба и сделай закат теплее",
             ))
@@ -880,7 +886,7 @@ impl PhotoScreen {
         let mut presets = iced::widget::Row::new().spacing(6);
         for (name, body) in &self.presets {
             presets = presets.push(
-                button(text(crate::i18n::tr(name.as_str())).size(13))
+                button(text(crate::i18n::tr(name.as_str())).size(12.0))
                     .style(theme::chip)
                     .on_press(Message::Photo(Msg::Preset(body.clone()))),
             );
@@ -915,6 +921,7 @@ impl PhotoScreen {
             stylebox = stylebox.push(
                 row![
                     text_input(crate::i18n::tr("Название стиля"), &self.style_name)
+                        .style(crate::theme::input)
                         .on_input(|s| Message::Photo(Msg::StyleName(s))),
                     tip(
                         button(text(crate::i18n::tr("Сохранить как стиль")))
@@ -939,6 +946,8 @@ impl PhotoScreen {
                     pick_list(self.styles.as_slice(), self.style.clone(), |s| {
                         Message::Photo(Msg::PickStyle(s))
                     })
+                    .style(crate::theme::pick)
+                    .menu_style(crate::theme::menu)
                     .width(Length::Fill),
                     button(text(crate::i18n::tr("Применить стиль")))
                         .style(theme::secondary)
@@ -981,12 +990,8 @@ pub fn load_styles(ctx: &Ctx) -> Task<Message> {
 }
 
 fn tab_button(label: &str, tab: Tab, active: Tab) -> Element<'_, Message> {
-    button(text(label).size(14))
-        .style(if tab == active {
-            theme::primary
-        } else {
-            theme::secondary
-        })
+    button(text(label).size(crate::theme::TEXT))
+        .style(theme::tab(tab == active))
         .on_press(Message::Photo(Msg::Tab(tab)))
         .into()
 }
@@ -1003,10 +1008,14 @@ pub fn job_view(job: &Job) -> Element<'_, Message> {
     let log = job.log[start..].join("\n");
     container(
         column![
-            text(head).size(14),
-            scrollable(text(log).size(12).font(iced::Font::MONOSPACE))
-                .height(Length::Shrink)
-                .anchor_bottom()
+            text(head).size(crate::theme::TEXT),
+            scrollable(
+                text(log)
+                    .size(crate::theme::SMALL)
+                    .font(iced::Font::MONOSPACE)
+            )
+            .height(Length::Shrink)
+            .anchor_bottom()
         ]
         .spacing(6),
     )
@@ -1020,7 +1029,7 @@ pub fn job_view(job: &Job) -> Element<'_, Message> {
 pub fn tip<'a>(content: impl Into<Element<'a, Message>>, tip: &str) -> Element<'a, Message> {
     tooltip(
         content,
-        container(text(tip.to_owned()).size(12))
+        container(text(tip.to_owned()).size(crate::theme::SMALL))
             .padding(6)
             .style(theme::card),
         tooltip::Position::Bottom,

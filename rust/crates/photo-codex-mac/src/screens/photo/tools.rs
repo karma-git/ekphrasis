@@ -432,7 +432,7 @@ impl Tools {
                 .style(theme::secondary)
                 .on_press(wrap(Msg::FlipV)),
             space::horizontal(),
-            button(text(crate::i18n::tr("сброс")).size(13))
+            button(text(crate::i18n::tr("сброс")).size(12.0))
                 .style(theme::chip)
                 .on_press(wrap(Msg::ResetGeom)),
         ]
@@ -451,17 +451,15 @@ impl Tools {
         let current = self.aspect.unwrap_or(Aspect::Free);
         for (a, label) in ASPECTS {
             aspects = aspects.push(
-                button(text(crate::i18n::tr(label)).size(12))
-                    .style(if a == current {
-                        theme::primary
-                    } else {
-                        theme::chip
-                    })
+                button(text(crate::i18n::tr(label)).size(crate::theme::SMALL))
+                    .style(theme::chosen_chip(a == current))
                     .on_press(wrap(Msg::Aspect(a))),
             );
         }
         let frame_section = column![
-            text(crate::i18n::tr("Кадр")).size(16),
+            text(crate::i18n::tr("Кадр"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             geom,
             straighten,
             iced::widget::scrollable(aspects).direction(scrollable::Direction::Horizontal(
@@ -474,12 +472,14 @@ impl Tools {
         .spacing(10);
 
         let mut light = column![row![
-            text(crate::i18n::tr("Свет и цвет")).size(16),
+            text(crate::i18n::tr("Свет и цвет"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             space::horizontal(),
-            button(text(crate::i18n::tr("Авто")).size(12))
+            button(text(crate::i18n::tr("Авто")).size(crate::theme::SMALL))
                 .style(theme::chip)
                 .on_press_maybe((!self.busy).then_some(wrap(Msg::Auto))),
-            button(text(crate::i18n::tr("сброс")).size(12))
+            button(text(crate::i18n::tr("сброс")).size(crate::theme::SMALL))
                 .style(theme::chip)
                 .on_press(wrap(Msg::ResetAdj)),
         ]
@@ -506,11 +506,14 @@ impl Tools {
             );
         }
         let size = column![
-            text(crate::i18n::tr("Размер")).size(16),
+            text(crate::i18n::tr("Размер"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             text_input(
                 crate::i18n::tr("Длинная сторона, px (без изменений)"),
                 &self.max_side
             )
+            .style(crate::theme::input)
             .on_input(|s| wrap(Msg::MaxSide(s)))
         ]
         .spacing(8);
@@ -522,7 +525,7 @@ impl Tools {
                 "v{shown} {}×{} → {}×{}",
                 self.source.0, self.source.1, out.0, out.1
             ))
-            .size(13)
+            .size(12.0)
             .style(muted),
             row![
                 button(text(crate::i18n::tr("Сбросить всё")))
@@ -542,7 +545,7 @@ impl Tools {
             text(crate::i18n::tr(
                 "Локально, без Codex. Результат — новая версия в дереве."
             ))
-            .size(12)
+            .size(crate::theme::SMALL)
             .style(muted),
         ]
         .spacing(8);

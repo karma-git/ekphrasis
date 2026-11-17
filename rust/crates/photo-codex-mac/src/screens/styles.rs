@@ -120,7 +120,9 @@ impl StylesScreen {
                 button(
                     container(
                         row![
-                            text(s.name.as_str()).size(16),
+                            text(s.name.as_str())
+                                .size(crate::theme::HEADING)
+                                .font(crate::theme::STRONG),
                             space::horizontal(),
                             text(kind_label(s.kind.as_deref())).style(muted),
                             text(status_label(s)).style(muted)
@@ -140,7 +142,7 @@ impl StylesScreen {
         let mut presets = Row::new().spacing(6);
         for (name, body) in &self.presets {
             presets = presets.push(
-                button(text(name.as_str()).size(12))
+                button(text(name.as_str()).size(crate::theme::SMALL))
                     .style(theme::chip)
                     .on_press(wrap(Msg::Preset(name.clone(), body.clone()))),
             );
@@ -151,10 +153,14 @@ impl StylesScreen {
             && ctx.codex_ok;
         let form = container(
             column![
-                text(crate::i18n::tr("Новый стиль из описания")).size(18),
+                text(crate::i18n::tr("Новый стиль из описания"))
+                    .size(crate::theme::HEADING)
+                    .font(crate::theme::STRONG),
                 text_input(crate::i18n::tr("Название"), &self.name)
+                    .style(crate::theme::input)
                     .on_input(|s| wrap(Msg::Name(s))),
                 text_editor(&self.steps)
+                    .style(crate::theme::editor)
                     .placeholder(crate::i18n::tr("Шаги, по одному на строку"))
                     .height(160)
                     .on_action(|a| wrap(Msg::Steps(a))),
@@ -178,7 +184,9 @@ impl StylesScreen {
         .width(420)
         .style(theme::card);
         column![
-            text(crate::i18n::tr("Стили")).size(26),
+            text(crate::i18n::tr("Стили"))
+                .size(crate::theme::TITLE)
+                .font(crate::theme::STRONG),
             row![
                 scrollable(list).height(Length::Fill).width(Length::Fill),
                 form

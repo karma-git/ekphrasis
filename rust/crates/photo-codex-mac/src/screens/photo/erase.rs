@@ -592,16 +592,14 @@ impl Erase {
 
     pub fn pane<'a>(&'a self, ctx: &'a Ctx, next: u32, busy: bool) -> Element<'a, Message> {
         let tool = |label: &'a str, t: Tool| {
-            button(text(label).size(13))
-                .style(if self.tool == t {
-                    theme::primary
-                } else {
-                    theme::secondary
-                })
+            button(text(label).size(12.0))
+                .style(theme::chosen(self.tool == t))
                 .on_press(wrap(Msg::Tool(t)))
         };
         let mut mask = column![
-            text(crate::i18n::tr("Маска")).size(16),
+            text(crate::i18n::tr("Маска"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             row![
                 tool(crate::i18n::tr("🖌 Кисть"), Tool::Brush),
                 tool(crate::i18n::tr("⌫ Ластик"), Tool::Eraser),
@@ -625,7 +623,7 @@ impl Erase {
                     .style(theme::secondary)
                     .on_press(wrap(Msg::Undo)),
                 space::horizontal(),
-                button(text(crate::i18n::tr("очистить")).size(12))
+                button(text(crate::i18n::tr("очистить")).size(crate::theme::SMALL))
                     .style(theme::chip)
                     .on_press(wrap(Msg::Clear)),
             ]
@@ -636,7 +634,7 @@ impl Erase {
             mask = mask.push(progress_bar(0.0..=1.0, p).girth(6));
         }
         if !self.info.is_empty() {
-            mask = mask.push(text(self.info.as_str()).size(13).style(muted));
+            mask = mask.push(text(self.info.as_str()).size(12.0).style(muted));
         }
 
         let codex_note = if ctx.codex_ok {
@@ -645,11 +643,11 @@ impl Erase {
             crate::i18n::tr(" (недоступно: Codex CLI не найден)")
         };
         let fill = column![
-            text(crate::i18n::tr("Чем заполнить")).size(16),
-            radio(crate::i18n::tr("LaMa — локально, секунды. Хорошо для неба, стен, травы, асфальта."), Engine::Lama, Some(self.engine), |e| wrap(Msg::Engine(e))),
-            radio(crate::trf!("Codex — генеративно, 1–3 мин. Для сложного фона: толпа, архитектура, узоры.{codex_note}", "Codex — generative, 1–3 min. For complex backgrounds: crowds, buildings and patterns.{codex_note}"), Engine::Codex, Some(self.engine), |e| wrap(Msg::Engine(e))),
-            text_input(crate::i18n::tr("Подсказка для Codex: что должно быть на месте (необязательно)"), &self.hint).on_input(|s| wrap(Msg::Hint(s))),
-            text(crate::i18n::tr("В обоих случаях меняется только область под маской, остальные пиксели остаются как в оригинале.")).size(12).style(muted),
+            text(crate::i18n::tr("Чем заполнить")).size(crate::theme::HEADING).font(crate::theme::STRONG),
+            radio(crate::i18n::tr("LaMa — локально, секунды. Хорошо для неба, стен, травы, асфальта."), Engine::Lama, Some(self.engine), |e| wrap(Msg::Engine(e))).style(theme::radio),
+            radio(crate::trf!("Codex — генеративно, 1–3 мин. Для сложного фона: толпа, архитектура, узоры.{codex_note}", "Codex — generative, 1–3 min. For complex backgrounds: crowds, buildings and patterns.{codex_note}"), Engine::Codex, Some(self.engine), |e| wrap(Msg::Engine(e))).style(theme::radio),
+            text_input(crate::i18n::tr("Подсказка для Codex: что должно быть на месте (необязательно)"), &self.hint).style(crate::theme::input).on_input(|s| wrap(Msg::Hint(s))),
+            text(crate::i18n::tr("В обоих случаях меняется только область под маской, остальные пиксели остаются как в оригинале.")).size(crate::theme::SMALL).style(muted),
             super::busy_tip(
                 button(text(crate::trf!("Стереть выделенное → v{next}", "Erase Selection → v{next}")))
                     .style(theme::primary)
@@ -681,22 +679,27 @@ impl Erase {
             );
         }
         let bg = column![
-            text(crate::i18n::tr("Фон")).size(16),
+            text(crate::i18n::tr("Фон"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             radio(
                 crate::i18n::tr("Удалить, прозрачный PNG"),
                 Bg::Transparent,
                 Some(self.bg),
                 |b| wrap(Msg::Bg(b))
-            ),
+            )
+            .style(theme::radio),
             radio(
                 crate::i18n::tr("Заменить цветом"),
                 Bg::Color,
                 Some(self.bg),
                 |b| wrap(Msg::Bg(b))
-            ),
+            )
+            .style(theme::radio),
             row![
                 swatches,
                 text_input("#ffffff", &self.color)
+                    .style(crate::theme::input)
                     .on_input(|s| wrap(Msg::Color(s)))
                     .width(100),
                 button(text(crate::i18n::tr("Палитра…")))
@@ -710,7 +713,8 @@ impl Erase {
                 Bg::Blur,
                 Some(self.bg),
                 |b| wrap(Msg::Bg(b))
-            ),
+            )
+            .style(theme::radio),
             row![
                 text(crate::i18n::tr("Размытие")).width(110),
                 slider(5..=100, self.blur, |v| wrap(Msg::Blur(v))),
@@ -735,7 +739,7 @@ impl Erase {
             text(crate::i18n::tr(
                 "Объект находит локальная модель IS-Net (~170 МБ при первом запуске)."
             ))
-            .size(12)
+            .size(crate::theme::SMALL)
             .style(muted),
         ]
         .spacing(10);

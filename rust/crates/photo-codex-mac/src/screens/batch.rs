@@ -112,7 +112,9 @@ impl BatchScreen {
             button(text(crate::i18n::tr("← Стиль")))
                 .style(theme::flat)
                 .on_press(Message::Nav(Route::Style(b.style_id.clone()))),
-            text(crate::trf!("Пакет «{}»", "Batch “{}”", b.style_name)).size(24),
+            text(crate::trf!("Пакет «{}»", "Batch “{}”", b.style_name))
+                .size(crate::theme::TITLE)
+                .font(crate::theme::STRONG),
             text(crate::trf!("{done} из {}", "{done} of {}", b.items.len())).style(muted),
             space::horizontal(),
         ]
@@ -161,9 +163,9 @@ impl BatchScreen {
                         row![
                             thumb,
                             column![
-                                text(item.name.as_str()).size(15),
-                                text(status).size(13),
-                                text(last).size(12).style(muted)
+                                text(item.name.as_str()).size(crate::theme::TEXT),
+                                text(status).size(12.0),
+                                text(last).size(crate::theme::SMALL).style(muted)
                             ]
                             .spacing(3)
                         ]

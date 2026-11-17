@@ -333,17 +333,20 @@ impl Gallery {
     }
 
     pub fn view<'a>(&'a self, ctx: &'a Ctx) -> Element<'a, Message> {
-        let open = button(text(crate::i18n::tr("Открыть фото")).size(15))
+        let open = button(text(crate::i18n::tr("Открыть фото")).size(crate::theme::TEXT))
             .style(theme::primary)
             .padding([8, 16])
             .on_press(Message::OpenFiles);
         let header = row![
-            text(crate::i18n::tr("Галерея")).size(26),
+            text(crate::i18n::tr("Галерея"))
+                .size(crate::theme::TITLE)
+                .font(crate::theme::STRONG),
             space::horizontal(),
             button(text(crate::i18n::choose(
                 "Пост для Instagram…",
                 "Instagram Post…"
             )))
+            .style(theme::secondary)
             .on_press(Message::Gallery(Msg::Post(super::instagram::Msg::Open))),
             open
         ]
@@ -374,8 +377,11 @@ impl Gallery {
                 space::horizontal(),
                 pick_list(self.styles.as_slice(), self.style.clone(), |s| {
                     Message::Gallery(Msg::PickStyle(s))
-                }),
+                })
+                .style(crate::theme::pick)
+                .menu_style(crate::theme::menu),
                 checkbox(self.from_original)
+                    .style(crate::theme::checkbox)
                     .label(crate::i18n::tr("от оригинала"))
                     .on_toggle(|v| Message::Gallery(Msg::FromOriginal(v))),
                 apply
@@ -386,6 +392,7 @@ impl Gallery {
         };
         let bar = row![
             checkbox(all)
+                .style(crate::theme::checkbox)
                 .label(crate::i18n::tr("выбрать все"))
                 .on_toggle(|v| Message::Gallery(Msg::SelectAll(v))),
             container(bulk).width(Length::Fill)
@@ -396,7 +403,8 @@ impl Gallery {
         let body: Element<'_, Message> = if self.loaded && self.photos.is_empty() {
             container(
                 text(crate::i18n::tr("Пока пусто — загрузите фотографию."))
-                    .size(18)
+                    .size(crate::theme::HEADING)
+                    .font(crate::theme::STRONG)
                     .style(muted),
             )
             .center(Length::Fill)
@@ -477,12 +485,14 @@ impl Gallery {
         );
         let selected = self.selected.contains(&p.id);
         let meta = row![
-            checkbox(selected).on_toggle(move |v| Message::Gallery(Msg::Toggle(i, v))),
+            checkbox(selected)
+                .style(crate::theme::checkbox)
+                .on_toggle(move |v| Message::Gallery(Msg::Toggle(i, v))),
             column![
                 text(p.name.as_str())
-                    .size(14)
+                    .size(crate::theme::TEXT)
                     .wrapping(text::Wrapping::None),
-                text(info).size(12).style(muted)
+                text(info).size(crate::theme::SMALL).style(muted)
             ]
             .width(Length::Fill)
         ]

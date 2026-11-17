@@ -58,7 +58,9 @@ impl SettingsScreen {
     pub fn view<'a>(&'a self, ctx: &'a Ctx, settings: &'a Settings) -> Element<'a, Message> {
         let wrap = Message::Settings;
         let folder = card(column![
-            text(crate::i18n::tr("Папка Photo Codex")).size(17),
+            text(crate::i18n::tr("Папка Photo Codex"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             text(ctx.app.root.base().display().to_string()).style(muted),
             button(text(crate::i18n::tr("Сменить…")))
                 .style(theme::secondary)
@@ -66,10 +68,13 @@ impl SettingsScreen {
         ]);
         let port_ok = parse_port(&self.port).is_some();
         let mut server = column![
-            text(crate::i18n::tr("Сервер")).size(17),
+            text(crate::i18n::tr("Сервер"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             row![
                 text(crate::i18n::tr("Порт")).width(80),
                 text_input("8765", &self.port)
+                    .style(crate::theme::input)
                     .on_input(move |s| wrap(Msg::Port(s)))
                     .on_submit(wrap(Msg::SavePort))
                     .width(110),
@@ -80,22 +85,25 @@ impl SettingsScreen {
             .spacing(10)
             .align_y(Alignment::Center),
             checkbox(settings.autostart_server)
+                .style(crate::theme::checkbox)
                 .label(crate::i18n::tr("Запускать сервер при старте"))
                 .on_toggle(move |v| wrap(Msg::Autostart(v))),
             text(crate::i18n::tr("Сервер слушает только 127.0.0.1."))
-                .size(12)
+                .size(crate::theme::SMALL)
                 .style(muted),
         ]
         .spacing(10);
         if !port_ok {
             server = server.push(
                 text(crate::i18n::tr("Порт — число от 1024 до 65535"))
-                    .size(12)
+                    .size(crate::theme::SMALL)
                     .style(muted),
             );
         }
         let mut env = column![row![
-            text(crate::i18n::tr("Окружение")).size(17),
+            text(crate::i18n::tr("Окружение"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
             space::horizontal(),
             button(text(crate::i18n::tr("Проверить снова")))
                 .style(theme::secondary)
@@ -117,13 +125,13 @@ impl SettingsScreen {
                     let mut line = column![row![
                         text(mark).width(20),
                         text(c.name).width(90),
-                        text(check_detail(c)).size(13)
+                        text(check_detail(c)).size(12.0)
                     ]
                     .spacing(6)];
                     if !c.ok {
                         line = line.push(row![
                             space().width(116),
-                            text(check_hint(c)).size(12).style(muted)
+                            text(check_hint(c)).size(crate::theme::SMALL).style(muted)
                         ]);
                     }
                     env = env.push(line);
@@ -132,7 +140,9 @@ impl SettingsScreen {
         }
         scrollable(
             column![
-                text(crate::i18n::tr("Настройки")).size(26),
+                text(crate::i18n::tr("Настройки"))
+                    .size(crate::theme::TITLE)
+                    .font(crate::theme::STRONG),
                 folder,
                 card(server),
                 card(env)

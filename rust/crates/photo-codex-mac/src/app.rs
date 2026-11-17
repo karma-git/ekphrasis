@@ -100,6 +100,10 @@ pub enum Message {
     RootSwitch(Choice),
     Neighbor(String, i32),
     Exit,
+    /// Developer screenshots (`shots.rs`): open screen N, then capture it.
+    ShotNext(usize),
+    ShotCapture(usize),
+    ShotTaken(usize, window::Screenshot),
 }
 
 impl Message {
@@ -468,6 +472,9 @@ impl State {
                     );
                 }
                 let nav = self.navigate(Route::Gallery);
+                if crate::shots::dir().is_some() {
+                    return Task::batch([nav, Task::done(Message::ShotNext(0))]);
+                }
                 if self.settings.autostart_server {
                     Task::batch([nav, self.start_server()])
                 } else {
@@ -481,6 +488,35 @@ impl State {
                     crate::trf!("Папка не открылась: {e}", "Could not open folder: {e}"),
                 );
                 Task::none()
+            }
+            Message::ShotNext(i) => {
+                let Some(ctx) = &self.ctx else {
+                    return Task::none();
+                };
+                let routes = crate::shots::routes(&ctx.app);
+                let Some((_, route)) = routes.get(i).cloned() else {
+                    return iced::exit();
+                };
+                let nav = self.navigate(route);
+                let wait = Task::perform(tokio::time::sleep(crate::shots::SETTLE), move |_| {
+                    Message::ShotCapture(i)
+                });
+                Task::batch([nav, wait])
+            }
+            Message::ShotCapture(i) => window::latest()
+                .and_then(window::screenshot)
+                .map(move |shot| Message::ShotTaken(i, shot)),
+            Message::ShotTaken(i, shot) => {
+                if let Some(ctx) = &self.ctx {
+                    let routes = crate::shots::routes(&ctx.app);
+                    if let Some((name, _)) = routes.get(i) {
+                        match crate::shots::save(&shot, name, i) {
+                            Some(path) => eprintln!("shot: {}", path.display()),
+                            None => eprintln!("shot {name}: save failed"),
+                        }
+                    }
+                }
+                Task::done(Message::ShotNext(i + 1))
             }
             Message::PickRoot => Task::perform(pick_folder(), Message::RootChosen),
             Message::PickColor(initial) => {
@@ -888,24 +924,22 @@ impl State {
             _ => 9,
         };
         let nav = |label: &'static str, i: u8, route: Route| {
-            button(text(label).size(14))
-                .style(if active == i {
-                    theme::primary
-                } else {
-                    theme::flat
-                })
+            button(text(label).size(crate::theme::TEXT))
+                .style(theme::tab(active == i))
                 .on_press_maybe(self.ctx.is_some().then_some(Message::Nav(route)))
         };
         container(
             row![
-                text("Photo Codex").size(15),
-                space().width(18),
+                text("Photo Codex")
+                    .size(crate::theme::TEXT)
+                    .font(crate::theme::STRONG),
+                space().width(20),
                 nav(crate::i18n::tr("Галерея"), 0, Route::Gallery),
                 nav(crate::i18n::tr("Стили"), 1, Route::Styles),
                 nav(crate::i18n::tr("Настройки"), 2, Route::Settings),
                 space::horizontal(),
             ]
-            .spacing(6)
+            .spacing(4)
             .align_y(Alignment::Center),
         )
         // Room for the traffic lights under the transparent title bar.
@@ -928,47 +962,60 @@ impl State {
             ServerStatus::Failed(_) => theme::palette(self.mode).danger,
             _ => theme::palette(self.mode).warning,
         };
-        let dot = text("●").color(color);
-        let mut bar = row![dot, text(status.label()).size(13)]
-            .spacing(8)
-            .align_y(Alignment::Center);
+        let dot = text("●").size(9).color(color);
+        let mut bar = row![
+            dot,
+            text(status.label()).size(crate::theme::SMALL).style(muted)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
         bar = bar.push(space::horizontal());
         if let Some(ctx) = &self.ctx {
             let jobs = running(ctx);
             if jobs > 0 {
                 bar = bar.push(
                     text(crate::trf!("Идут задачи: {jobs}", "Running jobs: {jobs}"))
-                        .size(13)
+                        .size(12.0)
                         .style(muted),
                 );
             }
-            bar = bar.push(
-                text(ctx.app.root.base().display().to_string())
-                    .size(12)
-                    .style(muted),
+            // The folder name is enough here; the full path lives in Settings.
+            let base = ctx.app.root.base();
+            let folder = base.file_name().map_or_else(
+                || base.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
             );
+            bar = bar.push(text(folder).size(crate::theme::SMALL).style(muted));
         }
-        let small = |label: &'static str, msg: Option<Message>| {
-            button(text(label).size(12))
-                .style(theme::secondary)
-                .on_press_maybe(msg)
+        let small = |label: &'static str, msg: Message| {
+            button(
+                text(label)
+                    .size(crate::theme::SMALL)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .padding([3, 10])
+            .style(theme::flat)
+            .on_press(msg)
         };
-        let ready = self.ctx.is_some();
-        bar = bar
-            .push(small(
+        // Only the actions that apply now, instead of a row of disabled buttons.
+        if status.is_running() {
+            bar = bar
+                .push(small(
+                    crate::i18n::tr("Открыть в браузере"),
+                    Message::ServerOpen,
+                ))
+                .push(small(
+                    crate::i18n::tr("Остановить сервер"),
+                    Message::ServerStop,
+                ));
+        } else if self.ctx.is_some() {
+            bar = bar.push(small(
                 crate::i18n::tr("Запустить сервер"),
-                (ready && !status.is_running()).then_some(Message::ServerStart),
-            ))
-            .push(small(
-                crate::i18n::tr("Остановить сервер"),
-                status.is_running().then_some(Message::ServerStop),
-            ))
-            .push(small(
-                crate::i18n::tr("Открыть в браузере"),
-                status.is_running().then_some(Message::ServerOpen),
+                Message::ServerStart,
             ));
-        container(bar.spacing(10))
-            .padding([6, 14])
+        }
+        container(bar.spacing(12))
+            .padding([4, 14])
             .width(Length::Fill)
             .style(theme::panel)
             .into()
@@ -977,10 +1024,10 @@ impl State {
     fn pick_view(&self) -> Element<'_, Message> {
         center(
             column![
-                text("Photo Codex").size(34),
+                text("Photo Codex").size(28.0).font(crate::theme::STRONG),
                 text(crate::i18n::tr("Выберите папку Photo Codex: в ней лежат data/, styles/ и models/. Новая папка тоже подойдёт."))
                     .style(muted),
-                button(text(crate::i18n::tr("Выбрать папку…")).size(16)).style(theme::primary).padding([10, 20]).on_press(Message::PickRoot),
+                button(text(crate::i18n::tr("Выбрать папку…")).size(crate::theme::HEADING).font(crate::theme::STRONG)).style(theme::primary).padding([10, 20]).on_press(Message::PickRoot),
             ]
             .spacing(16)
             .align_x(Alignment::Center)
@@ -1001,7 +1048,7 @@ impl State {
                     .spacing(10);
                     if let Some(pid) = &r.photo_id {
                         line = line.push(
-                            button(text(crate::i18n::tr("Открыть")).size(13))
+                            button(text(crate::i18n::tr("Открыть")).size(12.0))
                                 .style(theme::secondary)
                                 .on_press(Message::Nav(Route::Photo(pid.clone()))),
                         );
@@ -1009,7 +1056,9 @@ impl State {
                     list = list.push(line);
                 }
                 column![
-                    text(crate::i18n::tr("Загрузка")).size(20),
+                    text(crate::i18n::tr("Загрузка"))
+                        .size(crate::theme::HEADING)
+                        .font(crate::theme::STRONG),
                     scrollable(list).height(Length::Shrink),
                     row![
                         space::horizontal(),
@@ -1089,7 +1138,9 @@ fn choice_dialog<'a>(
     stay_label: &'a str,
 ) -> Element<'a, Message> {
     column![
-        text(question).size(17),
+        text(question)
+            .size(crate::theme::HEADING)
+            .font(crate::theme::STRONG),
         row![
             button(text(crate::i18n::tr("Дождаться")))
                 .style(theme::primary)

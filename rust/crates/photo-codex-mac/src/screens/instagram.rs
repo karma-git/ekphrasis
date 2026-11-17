@@ -428,15 +428,19 @@ impl Post {
             photos = photos.push(
                 row![
                     button(text(format!("{} · {}", i + 1, p.name)))
+                        .style(theme::chosen(i == self.selected))
                         .width(Length::Fill)
                         .on_press_maybe((!self.busy).then_some(wrap(Msg::Select(i)))),
                     button("↑")
+                        .style(theme::flat)
                         .on_press_maybe((!self.busy && i > 0).then_some(wrap(Msg::Move(i, -1)))),
-                    button("↓").on_press_maybe(
+                    button("↓").style(theme::flat).on_press_maybe(
                         (!self.busy && i + 1 < self.draft.photos.len())
                             .then_some(wrap(Msg::Move(i, 1)))
                     ),
-                    button("×").on_press_maybe((!self.busy).then_some(wrap(Msg::Remove(i))))
+                    button("×")
+                        .style(theme::flat)
+                        .on_press_maybe((!self.busy).then_some(wrap(Msg::Remove(i))))
                 ]
                 .spacing(4),
             );
@@ -445,6 +449,7 @@ impl Post {
         for (i, d) in self.history.iter().take(20).enumerate() {
             previous = previous.push(
                 button(text(format!("{} · {}", d.title, d.photos.len())))
+                    .style(theme::flat)
                     .on_press_maybe((!self.busy).then_some(wrap(Msg::Resume(i)))),
             );
         }
@@ -469,9 +474,12 @@ impl Post {
         }
         let content = column![
             text_input(t("Название поста", "Post Title"), &self.draft.title)
+                .style(crate::theme::input)
                 .on_input(|s| wrap(Msg::Title(s))),
             row![
-                pick_list(Shape::ALL, Some(self.draft.shape), |s| wrap(Msg::Shape(s))),
+                pick_list(Shape::ALL, Some(self.draft.shape), |s| wrap(Msg::Shape(s)))
+                    .style(crate::theme::pick)
+                    .menu_style(crate::theme::menu),
                 text(format!("{} / 20", self.draft.photos.len()))
             ]
             .spacing(12),
@@ -482,6 +490,7 @@ impl Post {
             .spacing(16),
             text(t("Подпись", "Caption")),
             text_editor(&self.caption)
+                .style(crate::theme::editor)
                 .height(100)
                 .on_action(|a| wrap(Msg::Caption(a))),
             text(format!("{} / 2200", self.draft.caption.chars().count())),
@@ -492,35 +501,43 @@ impl Post {
                 ),
                 &self.topic
             )
+            .style(crate::theme::input)
             .on_input(|s| wrap(Msg::Topic(s))),
             button(text(t(
                 "Написать подпись через Codex",
                 "Write Caption with Codex"
             )))
+            .style(theme::secondary)
             .on_press_maybe((!self.busy).then_some(wrap(Msg::Generate))),
             text(t(
                 "Codex получит выбранные фото. Возможны расходы по вашему тарифу.",
                 "Codex receives the selected photos. Your plan may charge for use."
             ))
-            .size(12),
+            .size(crate::theme::SMALL),
             text(t("Черновики и прошлые посты", "Drafts and Previous Posts")),
             previous
         ]
         .spacing(10);
         let mut form = column![
-            text(t("Пост для Instagram", "Instagram Post")).size(24),
+            text(t("Пост для Instagram", "Instagram Post"))
+                .size(crate::theme::TITLE)
+                .font(crate::theme::STRONG),
             scrollable(content).height(Length::Fill)
         ]
         .spacing(12);
         if let Some(e) = &self.error {
-            form = form.push(text(e).color(iced::Color::from_rgb(0.9, 0.3, 0.3)));
+            form = form.push(text(e).style(text::danger));
         }
         form.push(
             row![
-                button(text(t("Закрыть", "Close"))).on_press(wrap(Msg::Close)),
+                button(text(t("Закрыть", "Close")))
+                    .style(theme::flat)
+                    .on_press(wrap(Msg::Close)),
                 button(text(t("Остановить Codex", "Stop Codex")))
+                    .style(theme::danger)
                     .on_press_maybe(self.generating.then_some(wrap(Msg::Cancel))),
                 button(text(t("Сохранить черновик", "Save Draft")))
+                    .style(theme::secondary)
                     .on_press_maybe((!self.busy).then_some(wrap(Msg::Save))),
                 button(text(t("Экспорт JPEG + подпись…", "Export JPEG + Caption…")))
                     .style(theme::primary)

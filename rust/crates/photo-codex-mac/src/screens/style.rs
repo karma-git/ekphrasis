@@ -463,7 +463,9 @@ impl StyleScreen {
             button(text(crate::i18n::tr("← Стили")))
                 .style(theme::flat)
                 .on_press(Message::Nav(Route::Styles)),
-            text(s.name.as_str()).size(24),
+            text(s.name.as_str())
+                .size(crate::theme::TITLE)
+                .font(crate::theme::STRONG),
             text(status_label(s)).style(muted),
             space::horizontal()
         ]
@@ -503,13 +505,16 @@ impl StyleScreen {
                         .content_fit(ContentFit::Contain)
                         .width(220)
                         .height(165),
-                    text(label.as_str()).size(12).style(muted)
+                    text(label.as_str()).size(crate::theme::SMALL).style(muted)
                 ]
                 .spacing(4),
             );
         }
         let mut body = Column::new().spacing(14).push(refs);
-        let mut steps = column![text(crate::i18n::tr("Шаги")).size(17)].spacing(4);
+        let mut steps = column![text(crate::i18n::tr("Шаги"))
+            .size(crate::theme::HEADING)
+            .font(crate::theme::STRONG)]
+        .spacing(4);
         for (i, step) in s.steps.iter().enumerate() {
             steps = steps.push(text(format!("{}. {step}", i + 1)));
         }
@@ -522,8 +527,8 @@ impl StyleScreen {
             ) {
                 body = body.push(
                     row![
-                        text(crate::i18n::tr("Копия стиля")).size(13).style(muted),
-                        button(text(name.to_owned()).size(13))
+                        text(crate::i18n::tr("Копия стиля")).size(12.0).style(muted),
+                        button(text(name.to_owned()).size(12.0))
                             .style(theme::flat)
                             .padding(0)
                             .on_press(Message::Nav(Route::Style(id.to_owned()))),
@@ -544,13 +549,13 @@ impl StyleScreen {
             if let Some(pid) = src.get("photo").and_then(|v| v.as_str()) {
                 body = body.push(
                     row![
-                        text(crate::i18n::tr("Из фото")).size(13).style(muted),
-                        button(text(name.to_owned()).size(13))
+                        text(crate::i18n::tr("Из фото")).size(12.0).style(muted),
+                        button(text(name.to_owned()).size(12.0))
                             .style(theme::flat)
                             .padding(0)
                             .on_press(Message::Nav(Route::Photo(pid.to_owned()))),
                         text(crate::trf!("версия v{ver}", "version v{ver}"))
-                            .size(13)
+                            .size(12.0)
                             .style(muted)
                     ]
                     .spacing(6),
@@ -559,7 +564,10 @@ impl StyleScreen {
         }
         if s.status == "ready" {
             let kind = Kind::from(s.kind.as_deref());
-            let mut kinds = column![text(crate::i18n::tr("Как применяется")).size(17)].spacing(6);
+            let mut kinds = column![text(crate::i18n::tr("Как применяется"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG)]
+            .spacing(6);
             let script = d.script.is_some();
             kinds = kinds.push(kind_radio(
                 crate::i18n::tr("⚡ рецепт style.json — локально, секунды, одинаково на всех фото"),
@@ -603,7 +611,7 @@ impl StyleScreen {
                             "для Lightroom / Photoshop / DaVinci / ffmpeg{mae}",
                             "for Lightroom / Photoshop / DaVinci / ffmpeg{mae}"
                         ))
-                        .size(12)
+                        .size(crate::theme::SMALL)
                         .style(muted)
                     ]
                     .spacing(10)
@@ -620,7 +628,7 @@ impl StyleScreen {
                         button(text(crate::i18n::tr("Запечь LUT из рецепта")))
                             .style(theme::secondary)
                             .on_press_maybe((!self.working).then_some(wrap(Msg::Bake))),
-                        text(err.to_owned()).size(12).style(muted)
+                        text(err.to_owned()).size(crate::theme::SMALL).style(muted)
                     ]
                     .spacing(10)
                     .into()
@@ -635,22 +643,27 @@ impl StyleScreen {
             }
             body = body.push(
                 column![
-                    text(crate::i18n::tr("Описание стиля для Codex")).size(15),
-                    text(s.brief.as_str()).size(13).style(muted)
+                    text(crate::i18n::tr("Описание стиля для Codex")).size(crate::theme::TEXT),
+                    text(s.brief.as_str()).size(12.0).style(muted)
                 ]
                 .spacing(4),
             );
             if let Some(code) = &d.script {
                 body = body.push(
                     checkbox(self.show_script)
+                        .style(crate::theme::checkbox)
                         .label(crate::i18n::tr("Показать style.json"))
                         .on_toggle(|v| wrap(Msg::ShowScript(v))),
                 );
                 if self.show_script {
                     body = body.push(
-                        container(text(code.as_str()).font(iced::Font::MONOSPACE).size(12))
-                            .padding(10)
-                            .style(theme::card),
+                        container(
+                            text(code.as_str())
+                                .font(iced::Font::MONOSPACE)
+                                .size(crate::theme::SMALL),
+                        )
+                        .padding(10)
+                        .style(theme::card),
                     );
                 }
             }
@@ -665,10 +678,10 @@ impl StyleScreen {
                         } else {
                             crate::i18n::tr("Журнал компиляции")
                         })
-                        .size(15),
+                        .size(crate::theme::TEXT),
                         text(d.log[start..].join("\n"))
                             .font(iced::Font::MONOSPACE)
-                            .size(12)
+                            .size(crate::theme::SMALL)
                     ]
                     .spacing(6),
                 )
@@ -704,15 +717,18 @@ impl StyleScreen {
         };
         container(
             column![
-                text_input(crate::i18n::tr("Название"), name).on_input(|v| wrap(Msg::EditName(v))),
+                text_input(crate::i18n::tr("Название"), name)
+                    .style(crate::theme::input)
+                    .on_input(|v| wrap(Msg::EditName(v))),
                 text_editor(steps)
+                    .style(crate::theme::editor)
                     .height(140)
                     .placeholder(crate::i18n::tr("По одному шагу на строку"))
                     .on_action(|a| wrap(Msg::EditSteps(a))),
                 text(crate::i18n::tr(
                     "Изменённые шаги заново компилируются через Codex."
                 ))
-                .size(12)
+                .size(crate::theme::SMALL)
                 .style(muted),
                 row![
                     button(text(crate::i18n::tr("Сохранить")))
@@ -734,8 +750,8 @@ impl StyleScreen {
     fn settings_view<'a>(&'a self, s: &'a StyleMeta) -> Element<'a, Message> {
         let st = &self.settings;
         let mut col = column![
-            text(crate::i18n::tr("Стабильность серии")).size(17),
-            checkbox(st.harmonize).label(crate::i18n::tr("🎚 гармонизация цвета: после генерации подтянуть тон и цвет к эталону (детерминированно)")).on_toggle(|v| wrap(Msg::Harmonize(v))),
+            text(crate::i18n::tr("Стабильность серии")).size(crate::theme::HEADING).font(crate::theme::STRONG),
+            checkbox(st.harmonize).style(crate::theme::checkbox).label(crate::i18n::tr("🎚 гармонизация цвета: после генерации подтянуть тон и цвет к эталону (детерминированно)")).on_toggle(|v| wrap(Msg::Harmonize(v))),
             row![
                 text(crate::i18n::tr("сила")).width(80),
                 slider(0.0..=1.0, st.harmonize_strength, |v| wrap(Msg::Strength(v))).step(0.05),
@@ -743,13 +759,13 @@ impl StyleScreen {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-            text(crate::i18n::tr("выше = ровнее серия, но сильнее «перекрашивает» сцены с другой палитрой")).size(12).style(muted),
-            checkbox(st.qa).label(crate::i18n::tr("🧐 проверка Codex-судьёй: оценка 1–10 по сходству с эталоном, перегенерация с замечаниями")).on_toggle(|v| wrap(Msg::Qa(v))),
+            text(crate::i18n::tr("выше = ровнее серия, но сильнее «перекрашивает» сцены с другой палитрой")).size(crate::theme::SMALL).style(muted),
+            checkbox(st.qa).style(crate::theme::checkbox).label(crate::i18n::tr("🧐 проверка Codex-судьёй: оценка 1–10 по сходству с эталоном, перегенерация с замечаниями")).on_toggle(|v| wrap(Msg::Qa(v))),
             row![
                 text(crate::i18n::tr("принимать от")),
-                text_input("7", &self.threshold).on_input(|s| wrap(Msg::Threshold(s))).width(50),
+                text_input("7", &self.threshold).style(crate::theme::input).on_input(|s| wrap(Msg::Threshold(s))).width(50),
                 text(crate::i18n::tr("/ 10, попыток максимум")),
-                text_input("2", &self.attempts).on_input(|s| wrap(Msg::Attempts(s))).width(50),
+                text_input("2", &self.attempts).style(crate::theme::input).on_input(|s| wrap(Msg::Attempts(s))).width(50),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -757,13 +773,16 @@ impl StyleScreen {
         ]
         .spacing(8);
         if s.ref_after.is_none() {
-            col = col.push(text(crate::i18n::tr("У стиля нет эталонной пары — гармонизация не применяется, судья оценивает только по описанию.")).size(12).style(muted));
+            col = col.push(text(crate::i18n::tr("У стиля нет эталонной пары — гармонизация не применяется, судья оценивает только по описанию.")).size(crate::theme::SMALL).style(muted));
         }
         col.into()
     }
 
     fn apply_view<'a>(&'a self, d: &'a Loaded) -> Element<'a, Message> {
-        let mut col = column![text(crate::i18n::tr("Применить к фото")).size(18)].spacing(10);
+        let mut col = column![text(crate::i18n::tr("Применить к фото"))
+            .size(crate::theme::HEADING)
+            .font(crate::theme::STRONG)]
+        .spacing(10);
         if d.style.status != "ready" {
             col = col.push(
                 text(crate::i18n::tr("Станет доступно после компиляции стиля.")).style(muted),
@@ -793,6 +812,7 @@ impl StyleScreen {
             let all = self.chosen.len() == d.photos.len();
             col = col.push(
                 checkbox(all)
+                    .style(crate::theme::checkbox)
                     .label(crate::i18n::tr("или выбрать из галереи — все"))
                     .on_toggle(|v| wrap(Msg::SelectAll(v))),
             );
@@ -801,6 +821,7 @@ impl StyleScreen {
                 let id = p.id.clone();
                 list = list.push(
                     checkbox(self.chosen.contains(&p.id))
+                        .style(crate::theme::checkbox)
                         .label(p.name.as_str())
                         .on_toggle(move |v| wrap(Msg::Toggle(id.clone(), v))),
                 );
@@ -809,6 +830,7 @@ impl StyleScreen {
         }
         col = col.push(
             checkbox(self.from_original)
+                .style(crate::theme::checkbox)
                 .label(crate::i18n::tr(
                     "применять к оригиналу (v0), а не к текущей версии",
                 ))
@@ -830,7 +852,7 @@ impl StyleScreen {
 }
 
 fn kind_radio(label: &str, k: Kind, current: Option<Kind>, enabled: bool) -> Element<'_, Message> {
-    let r = radio(label, k, current, |k| wrap(Msg::Kind(k)));
+    let r = radio(label, k, current, |k| wrap(Msg::Kind(k))).style(theme::radio);
     if enabled {
         r.into()
     } else {
