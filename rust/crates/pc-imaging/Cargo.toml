@@ -9,3 +9,7 @@ pc-core.workspace = true
 image.workspace = true
 serde_json.workspace = true
 webp = "0.3"
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -89,7 +89,7 @@ async fn show(State(state): State<WebState>, Path(sid): Path<String>) -> WebResu
             Ok(p)
         })
         .collect::<Result<Vec<_>>>()?;
-    state.html("style.html",json!({"style":style,"script":std::fs::read_to_string(dir.join("style.py")).ok(),"has_test":dir.join("style_test.png").is_file(),"has_lut":dir.join("style.cube").is_file(),"settings":Settings::from_style(&style),"log":state.app.styles.log_lines(&sid),"photos":photos}))
+    state.html("style.html",json!({"style":style,"script":std::fs::read_to_string(dir.join("style.py")).or_else(|_| std::fs::read_to_string(dir.join("style.json"))).ok(),"has_test":dir.join("style_test.png").is_file(),"has_lut":dir.join("style.cube").is_file(),"settings":Settings::from_style(&style),"log":state.app.styles.log_lines(&sid),"photos":photos}))
 }
 async fn status(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
     let style = state.app.root.load_style(&sid)?;

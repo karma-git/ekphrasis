@@ -1,6 +1,6 @@
 use crate::service::{Settings, Styles};
 use pc_codex::prompts::{JUDGE_TEMPLATE, STYLE_APPLY_TEMPLATE};
-use pc_codex::runner::{finish_edit, format_prompt, generated_dir, run_style_script, Log, Request};
+use pc_codex::runner::{finish_edit, format_prompt, generated_dir, Log, Request};
 use pc_core::meta::{Extra, StyleMeta};
 use pc_core::store::{current_version, new_id, next_version_n, now, NewVersion};
 use pc_core::{Error, Result};
@@ -227,24 +227,10 @@ impl Batches {
                         .acquire()
                         .await
                         .map_err(|e| Error::Image(e.to_string()))?;
-                    let python = self
-                        .styles
-                        .python
-                        .as_ref()
-                        .filter(|p| p.has_pillow)
-                        .ok_or_else(|| {
-                            Error::BadInput("Python with Pillow/numpy unavailable".into())
-                        })?;
-                    run_style_script(
-                        python,
-                        &self.styles.root.style_dir(&style.id)?.join("style.py"),
-                        &dir.join(&base.file),
-                        &path,
-                        Duration::from_secs(120),
-                        cancel.clone(),
-                    )
-                    .await?;
-                    "Стиль применён скриптом".into()
+                    self.styles
+                        .run_script(&style.id, &dir.join(&base.file), &path, cancel.clone())
+                        .await?;
+                    "Стиль применён рецептом".into()
                 }
                 Some("lut") => {
                     let _slot = self

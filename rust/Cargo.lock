@@ -1626,7 +1626,9 @@ version = "0.1.0"
 dependencies = [
  "image",
  "pc-core",
+ "serde",
  "serde_json",
+ "tempfile",
  "webp",
 ]
 

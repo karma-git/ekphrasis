@@ -87,6 +87,16 @@ pub enum Command {
     /// Styles and batches.
     #[command(subcommand)]
     Styles(StylesCmd),
+    /// Render a style recipe (`style.json` with `ops`) on one image; used by Codex to test recipes.
+    #[command(hide = true)]
+    StyleRender {
+        recipe: PathBuf,
+        input: PathBuf,
+        output: PathBuf,
+        /// Print the mean absolute difference to this reference image.
+        #[arg(long)]
+        compare: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand, Debug)]

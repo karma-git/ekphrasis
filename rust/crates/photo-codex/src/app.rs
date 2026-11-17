@@ -107,6 +107,12 @@ impl App {
         Arc::get_mut(&mut styles)
             .expect("new style service")
             .photo_locks = Arc::clone(jobs.locks());
+        // Codex tests style recipes with `photo-codex style-render`; only offer a real binary.
+        Arc::get_mut(&mut styles)
+            .expect("new style service")
+            .renderer = std::env::current_exe()
+            .ok()
+            .filter(|p| p.file_stem().is_some_and(|s| s == "photo-codex"));
         let batches = pc_styles::batches::Batches::new(Arc::clone(&styles));
         Ok(Self {
             root,

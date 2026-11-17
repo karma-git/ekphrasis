@@ -7,6 +7,7 @@ pub mod export;
 pub mod geometry;
 pub mod ops;
 pub mod preview;
+pub mod recipe;
 pub mod resample;
 pub mod smart;
 pub mod tools;

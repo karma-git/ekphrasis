@@ -228,3 +228,54 @@ async fn script_and_lut_modes_apply_without_codex() {
     }
     assert_eq!(fake.max.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn recipe_script_applies_without_python_or_codex() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    let fake = Fake::new(true);
+    let engine = Styles::new(root.clone(), fake.clone(), None);
+    let dir = root.style_dir(SID).unwrap();
+    std::fs::write(
+        dir.join("style.json"),
+        serde_json::json!({"version": 2, "kind": "script",
+            "ops": [{"op": "bw"}, {"op": "vignette", "amount": -0.4}]})
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        engine.set_kind(SID, "script").unwrap().kind.as_deref(),
+        Some("script")
+    );
+    let store = Batches::new(engine);
+    let batch = store.start(SID, &["0f1e2d3c4b5a".into()], false).unwrap();
+    let result = done(&batch).await;
+    let item = &result.items[0];
+    assert_eq!(item.status, "done", "{}", item.message);
+    let meta = root.load_meta("0f1e2d3c4b5a").unwrap();
+    let file = &pc_core::store::current_version(&meta).unwrap().file;
+    let out = image::open(root.photo_dir("0f1e2d3c4b5a").unwrap().join(file))
+        .unwrap()
+        .to_rgb8();
+    assert!(out.pixels().all(|p| p[0] == p[1] && p[1] == p[2]));
+    assert_eq!(fake.max.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn legacy_script_without_python_cannot_run() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    let engine = Styles::new(root.clone(), Fake::new(true), None);
+    let dir = root.style_dir(SID).unwrap();
+    std::fs::write(dir.join("style.py"), "# stub").unwrap();
+    let err = engine.set_kind(SID, "script").unwrap_err();
+    assert!(
+        err.to_string().contains("style mode is unavailable"),
+        "{err}"
+    );
+    let message = match engine.script_engine(SID) {
+        Err(e) => e.to_string(),
+        Ok(_) => panic!("legacy style must need Python"),
+    };
+    assert!(message.contains("перекомпилируйте"), "{message}");
+}
