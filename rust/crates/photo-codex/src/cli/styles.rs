@@ -139,3 +139,50 @@ pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
     }
     Ok(())
 }
+
+/// `photo-codex style-render`: run a recipe on one image, optionally report MAE to a reference.
+pub fn render(
+    out: &Out,
+    recipe: &std::path::Path,
+    input: &std::path::Path,
+    output: &std::path::Path,
+    compare: Option<&std::path::Path>,
+) -> Result<()> {
+    let recipe = pc_imaging::recipe::Recipe::load(recipe)?;
+    let image = pc_imaging::preview::open_image(input)?;
+    let result = recipe.apply(&image);
+    result
+        .save_with_format(output, image::ImageFormat::Png)
+        .map_err(|e| Error::Image(e.to_string()))?;
+    let mae = match compare {
+        Some(path) => {
+            let reference = pc_imaging::preview::open_image(path)?.to_rgb8();
+            let rendered = result.to_rgb8();
+            if reference.dimensions() == rendered.dimensions() {
+                let sum: f64 = rendered
+                    .as_raw()
+                    .iter()
+                    .zip(reference.as_raw())
+                    .map(|(a, b)| f64::from(a.abs_diff(*b)))
+                    .sum();
+                Some(sum / rendered.as_raw().len().max(1) as f64)
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+    out.print(
+        || {
+            let mut text = format!("{}×{}", result.width(), result.height());
+            match (compare, mae) {
+                (Some(_), Some(m)) => text.push_str(&format!("  MAE {m:.2}/255")),
+                (Some(_), None) => text.push_str("  (reference size differs)"),
+                _ => {}
+            }
+            text
+        },
+        || serde_json::json!({"width": result.width(), "height": result.height(), "mae": mae}),
+    );
+    Ok(())
+}

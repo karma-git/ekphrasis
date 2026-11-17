@@ -45,9 +45,20 @@ pub fn exit_code(err: &Error) -> u8 {
 
 pub fn run(cli: Cli) -> ExitCode {
     let out = Out { json: cli.json };
-    let result = Root::resolve(cli.root)
-        .and_then(App::new)
-        .and_then(|app| dispatch(&app, &out, cli.command));
+    // Needs no project root: Codex runs it inside a style folder.
+    let result = if let Command::StyleRender {
+        recipe,
+        input,
+        output,
+        compare,
+    } = cli.command
+    {
+        styles::render(&out, &recipe, &input, &output, compare.as_deref()).map(|_| exit::OK)
+    } else {
+        Root::resolve(cli.root)
+            .and_then(App::new)
+            .and_then(|app| dispatch(&app, &out, cli.command))
+    };
     match result {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
@@ -88,6 +99,7 @@ fn dispatch(app: &App, out: &Out, command: Command) -> pc_core::Result<u8> {
             .map(|_| exit::OK),
         Command::Tools(cmd) => tools::run(app, out, cmd).map(|_| exit::OK),
         Command::Export(args) => tools::export(app, out, args).map(|_| exit::OK),
+        Command::StyleRender { .. } => unreachable!("handled before the project root is resolved"),
         Command::Edit {
             id,
             prompt,

@@ -84,17 +84,39 @@ Edit requests that define the style (applied in this order):
 {steps}
 {ref_block}
 Your job:
-1. Decide whether the style can be reproduced DETERMINISTICALLY with code (color grading, tone curves,
-   exposure, contrast, saturation, white balance, B/W, grain, vignette, crop to aspect ratio, resize,
-   rotate, sharpen, blur…) or whether it needs GENERATIVE editing (adding/removing objects, changing
-   backgrounds or content, painterly/AI restyling, relighting faces…).
-2. If deterministic: write `style.py` in the current directory. Usage: `python style.py INPUT OUTPUT`.
-   It must work on any photo (any size/orientation; use relative sizes, not hardcoded pixels),
-   use only Pillow and numpy, preserve resolution unless the style is a crop/resize, handle RGBA input,
-   and save OUTPUT as PNG. Test it with `{python} style.py {test_in} style_test.png` and make sure the
-   result matches the reference result closely; iterate if it does not.
-3. Write `style.json` in the current directory:
-   {{"kind": "script" or "generative",
+1. Decide whether the style can be reproduced DETERMINISTICALLY with the operations listed below (colour
+   grading, tone curves, exposure, contrast, saturation, white balance, B/W, split toning, grain, vignette,
+   sharpen, blur, crop to aspect ratio, resize, 90° rotations, flips) or whether it needs GENERATIVE
+   editing (adding/removing objects, changing backgrounds or content, painterly/AI restyling, relighting
+   faces…). Do NOT write Python or any other code: the style is a declarative JSON recipe executed by
+   Photo Codex itself.
+2. Write `style.json` in the current directory:
+   {{"version": 2,
+     "kind": "script" or "generative",
      "brief": "<2-4 sentences describing the target look precisely enough to reproduce it on other photos>",
-     "summary": "<one short sentence in Russian for the UI>"}}
+     "summary": "<one short sentence in Russian for the UI>",
+     "ops": [ ... ]}}
+   `ops` is required when kind is "script" (omit it for "generative"). Ops run in order; colours are 0..1
+   floats; every field except `op` is optional unless marked required; unknown ops or fields are errors.
+   - {{"op":"adjust","exposure":-2..2 (EV),"contrast":-100..100,"highlights":-100..100,"shadows":-100..100,
+      "temperature":-100..100 (+ warmer),"tint":-100..100 (+ magenta),"saturation":-100..100,
+      "vibrance":-100..100}} — the same sliders as the manual editor.
+   - {{"op":"curves","rgb":[[x,y],…],"r":[…],"g":[…],"b":[…]}} — monotone tone curves through 2..32 points
+      in 0..1 (at least one curve; `rgb` first, then per channel). Use it for faded blacks, S-curves, cross-process.
+   - {{"op":"split_toning","shadows":{{"hue":0..360,"sat":0..1}},"highlights":{{"hue":…,"sat":…}},"balance":-1..1}}
+   - {{"op":"bw","mix":[r,g,b] (channel weights, default luminance),"strength":0..1 (default 1)}}
+   - {{"op":"lut","file":"<name>.cube" (required, a .cube file you create in this folder; not style.cube),
+      "strength":0..1}}
+   - {{"op":"vignette","amount":-1..1 (required; negative darkens corners),"radius":0..1.5 (default 0.75,
+      1 = corner),"softness":0.01..1 (default 0.5)}}
+   - {{"op":"grain","amount":0..1 (required, 0.03-0.1 is typical film),"size":0.0001..0.01 (grain cell as a
+      fraction of the long side, default 0.0005),"seed":<integer>}}
+   - {{"op":"sharpen","amount":0..5 (required),"radius_px":0.3..10 (default 1)}}
+   - {{"op":"blur","radius":0..0.05 (required, Gaussian sigma as a fraction of the long side)}}
+   - {{"op":"crop_aspect","aspect":<width/height, required>,"anchor":"center"|"top"|"bottom"|"left"|"right"}}
+   - {{"op":"rotate","degrees":90|180|270 (required, clockwise)}}
+   - {{"op":"flip","h":true|false,"v":true|false}}
+   - {{"op":"resize","max_side":<pixels, required>}} — downscale so the long side fits.
+   The recipe must work on any photo (any size/orientation), so never hardcode pixel positions.
+   Keep resolution unless the style is a crop/resize. {test_block}
 Do not modify reference images. Finish with the summary sentence."###;

@@ -50,7 +50,14 @@ impl CodexRunner for FakeCodex {
             if let Some(log) = log {
                 log("fake edit");
             }
-            if req.sandbox != "read-only" {
+            if req.prompt.contains("photo pipeline engineer") {
+                // Style compilation: answer with a generative spec.
+                std::fs::write(
+                    req.workdir.join("style.json"),
+                    r#"{"kind":"generative","brief":"warm","summary":"ok"}"#,
+                )
+                .unwrap();
+            } else if req.sandbox != "read-only" {
                 let out = req
                     .prompt
                     .split("save it as `")
