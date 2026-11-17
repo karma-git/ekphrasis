@@ -108,7 +108,7 @@ async fn best_attempt_is_kept_and_python_fields_are_preserved() {
     let t = fixture_root();
     let root = Root::new(t.path());
     settings(&root, true);
-    let engine = Styles::new(root.clone(), Fake::new(false), None);
+    let engine = Styles::new(root.clone(), Fake::new(false));
     let store = Batches::new(engine);
     let batch = store.start(SID, &[PID.into()], true).unwrap();
     let batch = done(&batch).await;
@@ -139,7 +139,7 @@ async fn codex_parallelism_is_two_and_duplicate_ids_are_removed() {
     let root = Root::new(t.path());
     settings(&root, false);
     let fake = Fake::new(false);
-    let engine = Styles::new(root.clone(), fake.clone(), None);
+    let engine = Styles::new(root.clone(), fake.clone());
     let store = Batches::new(engine);
     let ids = vec![
         PID.into(),
@@ -163,7 +163,7 @@ async fn failed_generation_leaves_no_partial_version_or_attempt_files() {
     let t = fixture_root();
     let root = Root::new(t.path());
     settings(&root, true);
-    let store = Batches::new(Styles::new(root.clone(), Fake::new(true), None));
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(true)));
     let batch = store.start(SID, &[PID.into()], false).unwrap();
     assert_eq!(done(&batch).await.items[0].status, "error");
     assert_eq!(root.load_meta(PID).unwrap().current, 3);
@@ -176,7 +176,7 @@ async fn failed_generation_leaves_no_partial_version_or_attempt_files() {
 async fn cancel_while_waiting_for_photo_leaves_metadata_alone() {
     let t = fixture_root();
     let root = Root::new(t.path());
-    let engine = Styles::new(root.clone(), Fake::new(false), None);
+    let engine = Styles::new(root.clone(), Fake::new(false));
     let guard = engine.photo_locks.try_lock(&root, PID).unwrap();
     let store = Batches::new(engine);
     let batch = store.start(SID, &[PID.into()], false).unwrap();
@@ -187,27 +187,21 @@ async fn cancel_while_waiting_for_photo_leaves_metadata_alone() {
     drop(guard);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn script_and_lut_modes_apply_without_codex() {
-    use std::os::unix::fs::PermissionsExt;
     let t = fixture_root();
     let root = Root::new(t.path());
-    let python = t.path().join("fake-python");
-    std::fs::write(&python, "#!/bin/sh\n/bin/cp \"$3\" \"$4\"\n").unwrap();
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     let fake = Fake::new(true);
-    let engine = Styles::new(
-        root.clone(),
-        fake.clone(),
-        Some(pc_codex::python::Python {
-            path: python,
-            has_pillow: true,
-        }),
-    );
+    let engine = Styles::new(root.clone(), fake.clone());
     let store = Batches::new(engine);
     let dir = root.style_dir(SID).unwrap();
-    std::fs::write(dir.join("style.py"), "# stub").unwrap();
+    std::fs::write(
+        dir.join("style.json"),
+        serde_json::json!({"version": 2, "kind": "script",
+            "ops": [{"op": "adjust", "exposure": 0.2}]})
+        .to_string(),
+    )
+    .unwrap();
     pc_imaging::color::write_cube(
         &dir.join("style.cube"),
         &pc_imaging::color::Lut::identity(3).unwrap(),
@@ -230,11 +224,11 @@ async fn script_and_lut_modes_apply_without_codex() {
 }
 
 #[tokio::test]
-async fn recipe_script_applies_without_python_or_codex() {
+async fn recipe_script_applies_without_codex() {
     let t = fixture_root();
     let root = Root::new(t.path());
     let fake = Fake::new(true);
-    let engine = Styles::new(root.clone(), fake.clone(), None);
+    let engine = Styles::new(root.clone(), fake.clone());
     let dir = root.style_dir(SID).unwrap();
     std::fs::write(
         dir.join("style.json"),
@@ -262,10 +256,10 @@ async fn recipe_script_applies_without_python_or_codex() {
 }
 
 #[tokio::test]
-async fn legacy_script_without_python_cannot_run() {
+async fn legacy_style_py_cannot_run() {
     let t = fixture_root();
     let root = Root::new(t.path());
-    let engine = Styles::new(root.clone(), Fake::new(true), None);
+    let engine = Styles::new(root.clone(), Fake::new(true));
     let dir = root.style_dir(SID).unwrap();
     std::fs::write(dir.join("style.py"), "# stub").unwrap();
     let err = engine.set_kind(SID, "script").unwrap_err();
@@ -273,9 +267,9 @@ async fn legacy_script_without_python_cannot_run() {
         err.to_string().contains("style mode is unavailable"),
         "{err}"
     );
-    let message = match engine.script_engine(SID) {
+    let message = match engine.recipe(SID) {
         Err(e) => e.to_string(),
-        Ok(_) => panic!("legacy style must need Python"),
+        Ok(_) => panic!("legacy style.py must not run"),
     };
     assert!(message.contains("перекомпилируйте"), "{message}");
 }

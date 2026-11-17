@@ -1,6 +1,8 @@
 use crate::service::{Settings, Styles};
 use pc_codex::prompts::{JUDGE_TEMPLATE, STYLE_APPLY_TEMPLATE};
-use pc_codex::runner::{finish_edit, format_prompt, generated_dir, Log, Request};
+use pc_codex::runner::{
+    edit_ops, finish_edit, format_prompt, generated_dir, Log, Request, NO_RENDERER,
+};
 use pc_core::meta::{Extra, StyleMeta};
 use pc_core::store::{current_version, new_id, next_version_n, now, NewVersion};
 use pc_core::{Error, Result};
@@ -364,13 +366,9 @@ impl Batches {
                 .map(|(i, s)| format!("{}. {s}", i + 1))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let python = self
-                .styles
-                .python
-                .as_ref()
-                .filter(|p| p.has_pillow)
-                .map(|p| p.path.display().to_string())
-                .unwrap_or_else(|| "unavailable".into());
+            let renderer = self.styles.renderer.as_deref();
+            let bin = renderer.map_or_else(|| "unavailable".into(), |p| p.display().to_string());
+            let ops = edit_ops();
             let mut prompt = format_prompt(
                 STYLE_APPLY_TEMPLATE,
                 &[
@@ -380,13 +378,12 @@ impl Batches {
                     ("brief", &style.brief),
                     ("steps", &steps),
                     ("feedback", &feedback_block),
-                    ("python", &python),
+                    ("renderer", &bin),
+                    ("ops", &ops),
                 ],
             );
-            if python == "unavailable" {
-                prompt.push_str(
-                    "\nDo NOT use Pillow or Python scripts; use only image generation.\n",
-                );
+            if renderer.is_none() {
+                prompt.push_str(NO_RENDERER);
             }
             let mut images = vec![dir.join(source)];
             if let Some((before, after)) = &refs {

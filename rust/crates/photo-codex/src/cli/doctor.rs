@@ -26,21 +26,6 @@ pub fn run(app: &App, out: &Out) -> u8 {
         }),
     });
 
-    let python = pc_codex::python::detect(app.root.base());
-    checks.push(Check {
-        name: "python",
-        ok: python.as_ref().is_some_and(|p| p.has_pillow),
-        required: false,
-        detail: match &python {
-            Some(p) if p.has_pillow => format!("{} (Pillow, numpy)", p.path.display()),
-            Some(p) => format!(
-                "{}: нет Pillow/numpy — стили только генеративные",
-                p.path.display()
-            ),
-            None => "Python не найден — стили только генеративные".into(),
-        },
-    });
-
     for m in pc_masks::models::MODELS {
         let path = app.root.models().join(m.file);
         checks.push(Check {

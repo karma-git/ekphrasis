@@ -39,10 +39,15 @@ pub async fn run(
     if path.symlink_metadata().is_ok() {
         return Err(Error::BadInput("output already exists".into()));
     }
-    let python = pc_codex::python::detect(app.root.base());
     let mut request = Request::new(
         &dir,
-        edit_prompt(&base.file, &name, prompt, &history, python.as_ref()),
+        edit_prompt(
+            &base.file,
+            &name,
+            prompt,
+            &history,
+            crate::app::renderer().as_deref(),
+        ),
         vec![dir.join(&base.file)],
     );
     request.model = model;

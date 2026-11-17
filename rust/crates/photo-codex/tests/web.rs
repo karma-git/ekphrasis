@@ -97,7 +97,6 @@ fn setup() -> (TestRoot, WebState) {
             Root::new(t.path()),
             Arc::new(FakeCodex),
             Arc::new(FakeSegmenter),
-            None,
         )
         .unwrap(),
     );
