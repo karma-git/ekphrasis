@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="base" x2="1" y2="1"><stop stop-color="#25223e"/><stop offset="1" stop-color="#10121b"/></linearGradient>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b5c7ff"/><stop offset="1" stop-color="#7c5cff"/></linearGradient>
+    <clipPath id="photo"><rect x="270" y="285" width="484" height="454" rx="48"/></clipPath>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#base)"/>
+  <rect x="48" y="48" width="928" height="928" rx="208" fill="none" stroke="#ffffff" stroke-opacity=".09" stroke-width="3"/>
+  <g clip-path="url(#photo)">
+    <rect x="270" y="285" width="484" height="454" fill="url(#sky)"/>
+    <circle cx="625" cy="405" r="52" fill="#ffdbb5"/>
+    <path d="M220 768 435 435 590 635 690 515 820 768Z" fill="#40346e"/>
+    <path d="M245 770 441 559 570 693 691 611 800 770Z" fill="#201f40"/>
+  </g>
+  <rect x="270" y="285" width="484" height="454" rx="48" fill="none" stroke="#ffffff" stroke-opacity=".95" stroke-width="16"/>
+  <path d="M208 355V223H340M684 223H816V355M816 669V801H684M340 801H208V669" fill="none" stroke="#a995ff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m798 104 17 44 44 17-44 17-17 44-17-44-44-17 44-17Z" fill="#f2ebff"/>
+</svg>

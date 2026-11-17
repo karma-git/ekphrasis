@@ -96,10 +96,38 @@ pub fn adjust_image(im: DynamicImage, adj: &Adj) -> DynamicImage {
     if adj.is_empty() {
         return im;
     }
-    let a = AdjValues::from(adj);
+    let mut a = AdjValues::from(adj);
+    // Temperature, tint and exposure act independently on each input byte.
+    // Preserve their exact operation order while evaluating powers only 768 times.
+    let mut input = [[0.0f32; 256]; 3];
+    let gains = [
+        1.0 + 0.18 * (a.temperature / 100.0),
+        1.0 - 0.12 * (a.tint / 100.0),
+        1.0 - 0.18 * (a.temperature / 100.0),
+    ];
+    let exposure = 2f32.powf(a.exposure);
+    for (channel, values) in input.iter_mut().enumerate() {
+        for (byte, value) in values.iter_mut().enumerate() {
+            let mut x = byte as f32 / 255.0;
+            if a.temperature != 0.0 || a.tint != 0.0 {
+                x *= gains[channel];
+            }
+            if a.exposure != 0.0 {
+                x = (x.max(0.0).powf(2.2) * exposure).powf(1.0 / 2.2);
+            }
+            *value = x;
+        }
+    }
+    a.temperature = 0.0;
+    a.tint = 0.0;
+    a.exposure = 0.0;
     let to8 = |v: f32| (v * 255.0 + 0.5) as u8;
     let apply = |p: &mut [u8]| {
-        let x = [p[0], p[1], p[2]].map(|c| f32::from(c) / 255.0);
+        let x = [
+            input[0][p[0] as usize],
+            input[1][p[1] as usize],
+            input[2][p[2] as usize],
+        ];
         let y = adjust_pixel(x, &a);
         p[0] = to8(y[0]);
         p[1] = to8(y[1]);
@@ -121,4 +149,41 @@ pub fn adjust_image(im: DynamicImage, adj: &Adj) -> DynamicImage {
 /// Geometry then light and colour, like `tools.render`.
 pub fn render(im: &DynamicImage, ops: &Ops) -> DynamicImage {
     adjust_image(crate::geometry::geometry(im, ops), &ops.adj)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_tables_match_reference_arithmetic_and_preserve_alpha() {
+        for exposure in [-3.0, -0.4, 0.0, 0.4, 3.0] {
+            let ops = crate::ops::parse_ops(&serde_json::json!({"adj": {
+                "exposure": exposure, "temperature": 37, "tint": -21,
+                "highlights": -30, "shadows": 20, "contrast": 12,
+                "saturation": 8, "vibrance": 17
+            }}))
+            .unwrap();
+            let values = AdjValues::from(&ops.adj);
+            let source = image::RgbaImage::from_fn(256, 4, |x, y| {
+                image::Rgba([
+                    x as u8,
+                    (255 - x) as u8,
+                    (x.wrapping_mul(17) + y * 63) as u8,
+                    (x + y) as u8,
+                ])
+            });
+            let result =
+                adjust_image(DynamicImage::ImageRgba8(source.clone()), &ops.adj).into_rgba8();
+            for (before, after) in source.pixels().zip(result.pixels()) {
+                let expected = adjust_pixel(
+                    [before[0], before[1], before[2]].map(|c| f32::from(c) / 255.0),
+                    &values,
+                )
+                .map(|v| (v * 255.0 + 0.5) as u8);
+                assert_eq!([after[0], after[1], after[2]], expected);
+                assert_eq!(after[3], before[3]);
+            }
+        }
+    }
 }

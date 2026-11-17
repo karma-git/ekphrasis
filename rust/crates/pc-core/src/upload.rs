@@ -79,7 +79,9 @@ impl Root {
         filename: Option<&str>,
         max_pixels: u64,
     ) -> Result<Option<String>> {
-        let Some(im) = decode_oriented(Cursor::new(bytes), max_pixels) else {
+        let Some(im) = decode_oriented(Cursor::new(bytes), max_pixels)
+            .or_else(|| decode_heic(bytes, max_pixels))
+        else {
             return Ok(None);
         };
         let im = if im.color().has_alpha() {
@@ -138,6 +140,62 @@ impl Root {
         }
         Ok(out)
     }
+}
+
+/// macOS supplies its own HEIF decoder. Conversion uses private temporary files;
+/// the caller's original is never modified. Check dimensions before decoding.
+#[cfg(target_os = "macos")]
+fn decode_heic(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
+    if bytes.get(4..8)? != b"ftyp"
+        || !bytes
+            .get(8..32)
+            .unwrap_or(&[])
+            .chunks_exact(4)
+            .any(|brand| matches!(brand, b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1"))
+    {
+        return None;
+    }
+    let dir = tempfile::tempdir().ok()?;
+    let input = dir.path().join("source.heic");
+    let output = dir.path().join("decoded.png");
+    std::fs::write(&input, bytes).ok()?;
+    let properties = std::process::Command::new("/usr/bin/sips")
+        .args(["-g", "pixelWidth", "-g", "pixelHeight"])
+        .arg(&input)
+        .output()
+        .ok()?;
+    if !properties.status.success() {
+        return None;
+    }
+    let properties = String::from_utf8_lossy(&properties.stdout);
+    let dimension = |key: &str| {
+        properties
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(key)?.trim().parse::<u64>().ok())
+    };
+    let (w, h) = (dimension("pixelWidth:")?, dimension("pixelHeight:")?);
+    if w == 0 || h == 0 || w.checked_mul(h)? > max_pixels {
+        return None;
+    }
+    let conversion = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "png"])
+        .arg(&input)
+        .arg("--out")
+        .arg(&output)
+        .output()
+        .ok()?;
+    if !conversion.status.success() {
+        return None;
+    }
+    decode_oriented(
+        std::io::BufReader::new(std::fs::File::open(output).ok()?),
+        max_pixels,
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn decode_heic(_: &[u8], _: u64) -> Option<DynamicImage> {
+    None
 }
 
 pub fn save_jpeg(im: &DynamicImage, path: &Path, quality: u8) -> Result<()> {
@@ -279,6 +337,64 @@ mod tests {
         assert_eq!(meta.size, (16, 12));
         assert_eq!(meta.versions[0].file, "v0.png");
         assert_eq!(meta.name, "a.png");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn heic_import_uses_macos_and_respects_pixel_limit() {
+        let t = test_root();
+        let original = t.path().join("fixture.png");
+        std::fs::write(&original, png(40, 24)).unwrap();
+        let heic = t.path().join("fixture.HEIC");
+        let status = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "heic"])
+            .arg(&original)
+            .arg("--out")
+            .arg(&heic)
+            .output()
+            .unwrap();
+        assert!(
+            status.status.success(),
+            "{}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+        let bytes = std::fs::read(&heic).unwrap();
+        let root = Root::new(t.path());
+        assert!(root
+            .import_upload_limited(&mut Cursor::new(&bytes), Some("fixture.HEIC"), 100)
+            .unwrap()
+            .is_none());
+        let pid = root
+            .import_upload(Cursor::new(&bytes), Some("fixture.HEIC"))
+            .unwrap()
+            .unwrap();
+        let meta = root.load_meta(&pid).unwrap();
+        assert_eq!(meta.name, "fixture.HEIC");
+        assert_eq!(meta.size, (40, 24));
+        assert_eq!(meta.versions[0].file, "v0.png");
+        assert_eq!(std::fs::read(&heic).unwrap(), bytes);
+        let rotated_jpeg = t.path().join("orientation.jpg");
+        std::fs::write(&rotated_jpeg, jpeg_with_orientation(40, 24, 6)).unwrap();
+        let rotated = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "heic"])
+            .arg(&rotated_jpeg)
+            .arg("--out")
+            .arg(&heic)
+            .output()
+            .unwrap();
+        assert!(
+            rotated.status.success(),
+            "{}",
+            String::from_utf8_lossy(&rotated.stderr)
+        );
+        let oriented = std::fs::read(&heic).unwrap();
+        let pid = root
+            .import_upload(Cursor::new(&oriented), Some("rotated.HEIC"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(root.load_meta(&pid).unwrap().size, (24, 40));
+        assert_eq!(std::fs::read(&heic).unwrap(), oriented);
+        assert!(decode_heic(b"broken", MAX_PIXELS).is_none());
     }
 
     #[test]

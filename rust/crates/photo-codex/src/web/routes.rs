@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Form, Multipart, Path, Query, State};
@@ -11,6 +12,8 @@ use pc_core::upload::{UploadReport, UploadReports};
 use pc_core::{Error, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 use tower_http::services::ServeDir;
 
 use super::templates::Templates;
@@ -89,14 +92,34 @@ pub async fn serve(app: App, host: &str, port: u16) -> Result<()> {
     if host != "127.0.0.1" {
         return Err(Error::BadInput("serve only supports 127.0.0.1".into()));
     }
+    let stop = CancellationToken::new();
+    let handle = serve_until(app, port, stop.clone()).await?;
+    eprintln!("Photo Codex: http://{}", handle.addr);
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        stop.cancel();
+    });
+    handle.join.await.map_err(|e| Error::Codex(e.to_string()))?
+}
+
+/// A server started by [`serve_until`]: its address and the task that ends after `stop`.
+pub struct ServerHandle {
+    pub addr: SocketAddr,
+    pub join: JoinHandle<Result<()>>,
+}
+
+/// Bind `127.0.0.1:port` now (a busy port is an error right away), then serve until `stop`.
+pub async fn serve_until(app: App, port: u16, stop: CancellationToken) -> Result<ServerHandle> {
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
-    eprintln!("Photo Codex: http://{}", listener.local_addr()?);
-    axum::serve(listener, router(WebState::new(app)))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
-    Ok(())
+    let addr = listener.local_addr()?;
+    let router = router(WebState::new(app));
+    let join = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async move { stop.cancelled().await })
+            .await?;
+        Ok(())
+    });
+    Ok(ServerHandle { addr, join })
 }
 
 fn photos(state: &WebState) -> Result<Vec<Value>> {
@@ -148,9 +171,9 @@ async fn upload(State(state): State<WebState>, mut multipart: Multipart) -> WebR
             .bytes()
             .await
             .map_err(|e| Error::BadInput(e.to_string()))?;
-        let root = state.app.root.clone();
+        let app = state.app.clone();
         let item = tokio::task::spawn_blocking(move || {
-            root.import_uploads([(name.as_str(), std::io::Cursor::new(bytes))])
+            crate::service::import_files(&app, &[(name, bytes.to_vec())])
         })
         .await
         .map_err(|e| Error::Image(e.to_string()))??;

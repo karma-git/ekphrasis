@@ -3,15 +3,15 @@ use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pc_core::store::version;
 use pc_core::{Error, Result};
 use pc_imaging::ops::{parse_ops, parse_ops_str};
-use pc_imaging::{adjust, export, preview, smart, tools};
+
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::form::TextForm;
 use super::routes::{WebResult, WebState};
+use crate::service;
 
 pub fn routes() -> Router<WebState> {
     Router::new()
@@ -28,12 +28,6 @@ async fn blocking<T: Send + 'static>(
     Ok(tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| Error::Image(e.to_string()))??)
-}
-
-fn preview_base(state: &WebState, pid: &str, n: u32) -> Result<image::DynamicImage> {
-    let meta = state.app.root.load_meta(pid)?;
-    let base = version(&meta, n)?;
-    preview::preview_base(&state.app.root.photo_dir(pid)?.join(&base.file))
 }
 
 #[derive(Deserialize)]
@@ -54,13 +48,7 @@ async fn preview_image(
         let adj: Value =
             serde_json::from_str(&query.adj).map_err(|e| Error::BadInput(e.to_string()))?;
         let ops = parse_ops(&json!({"adj":adj}))?;
-        let im = adjust::adjust_image(preview_base(&state, &pid, query.n)?, &ops.adj);
-        export::encode(
-            &image::DynamicImage::ImageRgb8(im.to_rgb8()),
-            export::Format::Jpeg,
-            88,
-            None,
-        )
+        service::preview_jpeg(&state.app, &pid, query.n, &ops.adj)
     })
     .await?;
     Ok((
@@ -82,9 +70,7 @@ async fn auto(
     Path(pid): Path<String>,
     Query(query): Query<VersionQuery>,
 ) -> WebResult<Response> {
-    let adj =
-        blocking(move || Ok(smart::auto_adjust(&preview_base(&state, &pid, query.n)?).to_json()))
-            .await?;
+    let adj = blocking(move || Ok(service::auto_adj(&state.app, &pid, query.n)?.to_json())).await?;
     Ok(Json(adj).into_response())
 }
 
@@ -100,12 +86,9 @@ async fn smartcrop(
     Path(pid): Path<String>,
     TextForm(form): TextForm<Smartcrop>,
 ) -> WebResult<Response> {
-    if !form.aspect.is_finite() || form.aspect <= 0.05 || form.aspect >= 20.0 {
-        return Err(Error::BadInput("bad aspect".into()).into());
-    }
     let value = blocking(move || {
         let ops = parse_ops_str(&form.ops)?;
-        let crop = smart::smart_crop(&preview_base(&state, &pid, form.n)?, &ops, form.aspect);
+        let crop = service::smart_crop(&state.app, &pid, form.n, &ops, form.aspect)?;
         Ok(json!({"x":crop.x,"y":crop.y,"w":crop.w,"h":crop.h}))
     })
     .await?;
@@ -124,16 +107,7 @@ async fn apply(
 ) -> WebResult<Response> {
     let ops = parse_ops_str(&form.ops)?;
     let redirect = format!("/p/{pid}");
-    blocking(move || {
-        tools::apply(
-            &state.app.root,
-            state.app.jobs.locks(),
-            &pid,
-            Some(form.n),
-            &ops,
-        )
-    })
-    .await?;
+    blocking(move || service::apply_tools(&state.app, &pid, form.n, &ops)).await?;
     Ok(Redirect::to(&redirect).into_response())
 }
 
@@ -166,35 +140,19 @@ async fn export_image(
     Path((pid, n)): Path<(String, u32)>,
     Query(query): Query<Export>,
 ) -> WebResult<Response> {
-    let (bytes, filename, mime) = blocking(move || {
-        let format = match query.fmt.as_str() {
-            "jpeg" => export::Format::Jpeg,
-            "webp" => export::Format::Webp,
-            "png" => export::Format::Png,
-            _ => return Err(Error::BadInput("fmt must be jpeg, webp or png".into())),
-        };
-        let (meta, _, image) = tools::open_version(&state.app.root, &pid, Some(n))?;
-        let bytes = export::encode(
-            &image,
+    let out = blocking(move || {
+        let format = service::parse_format(&query.fmt)?;
+        service::export(
+            &state.app,
+            &pid,
+            n,
             format,
             query.q.clamp(1, 100) as u8,
-            query.max_side.filter(|n| *n > 0),
-        )?;
-        let stem = meta
-            .name
-            .rsplit_once('.')
-            .map_or(meta.name.as_str(), |(stem, _)| stem);
-        let side = query
-            .max_side
-            .filter(|n| *n > 0)
-            .map_or(String::new(), |n| format!("-{n}"));
-        Ok((
-            bytes,
-            format!("{stem}-v{n}{side}{}", format.extension()),
-            format.mime(),
-        ))
+            query.max_side,
+        )
     })
     .await?;
+    let (bytes, filename, mime) = (out.bytes, out.filename, out.format.mime());
     let mut response = bytes.into_response();
     response
         .headers_mut()

@@ -273,3 +273,31 @@ async fn legacy_style_py_cannot_run() {
     };
     assert!(message.contains("перекомпилируйте"), "{message}");
 }
+
+#[tokio::test]
+async fn batch_progress_bumps_change_counter_and_running_empties() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, false);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let mut rx = store.subscribe();
+    let ids = vec![PID.into(), "0f1e2d3c4b5a".into()];
+    let batch = store.start(SID, &ids, false).unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    assert_eq!(store.running(), vec![id]);
+    let mut seen = 0;
+    let watcher = async {
+        while rx.changed().await.is_ok() {
+            seen += 1;
+            if batch.lock().unwrap().done {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), watcher)
+        .await
+        .expect("batch did not finish");
+    // start, two items running, two log lines, two finishes — some may coalesce.
+    assert!(seen >= 2, "seen {seen}");
+    assert!(store.running().is_empty());
+}

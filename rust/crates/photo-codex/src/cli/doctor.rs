@@ -4,53 +4,10 @@ use serde_json::json;
 
 use super::{exit, Out};
 use crate::app::App;
-
-struct Check {
-    name: &'static str,
-    ok: bool,
-    /// Missing optional parts do not fail the command.
-    required: bool,
-    detail: String,
-}
+use photo_codex::doctor;
 
 pub fn run(app: &App, out: &Out) -> u8 {
-    let mut checks = Vec::new();
-
-    let codex = which::which("codex");
-    checks.push(Check {
-        name: "codex",
-        ok: codex.is_ok(),
-        required: true,
-        detail: codex.map_or("codex CLI не найден в PATH".into(), |p| {
-            p.display().to_string()
-        }),
-    });
-
-    for m in pc_masks::models::MODELS {
-        let path = app.root.models().join(m.file);
-        checks.push(Check {
-            name: m.key,
-            ok: path.exists(),
-            required: false,
-            detail: if path.exists() {
-                path.display().to_string()
-            } else {
-                format!("{} скачается при первом использовании", m.file)
-            },
-        });
-    }
-
-    let probe = app.root.data().join(".doctor-probe");
-    let writable = std::fs::write(&probe, b"").and_then(|_| std::fs::remove_file(&probe));
-    checks.push(Check {
-        name: "data",
-        ok: writable.is_ok(),
-        required: true,
-        detail: match writable {
-            Ok(()) => app.root.data().display().to_string(),
-            Err(e) => format!("{}: {e}", app.root.data().display()),
-        },
-    });
+    let checks = doctor::checks(app);
 
     out.print(
         || {
@@ -70,7 +27,7 @@ pub fn run(app: &App, out: &Out) -> u8 {
                 .collect()
         },
     );
-    if checks.iter().all(|c| c.ok || !c.required) {
+    if doctor::all_required_ok(&checks) {
         exit::OK
     } else {
         exit::ERROR

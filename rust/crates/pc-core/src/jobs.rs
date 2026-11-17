@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tokio::sync::watch;
 
 use crate::error::{Error, Result, BUSY_MESSAGE};
 use crate::locks::{PhotoGuard, PhotoLocks};
@@ -39,11 +40,13 @@ pub type JobRef = Arc<Mutex<Job>>;
 pub struct JobCtx {
     job: JobRef,
     cancel: Arc<AtomicBool>,
+    changes: watch::Sender<u64>,
 }
 
 impl JobCtx {
     pub fn log(&self, line: impl Into<String>) {
         self.job.lock().unwrap().log.push(line.into());
+        bump(&self.changes);
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
@@ -61,6 +64,13 @@ pub struct JobRegistry {
     root: Root,
     locks: Arc<PhotoLocks>,
     jobs: Mutex<HashMap<String, (JobRef, Arc<AtomicBool>)>>,
+    /// Generation counter: grows on every job start, log line, finish, `set_current`, `delete`.
+    changes: watch::Sender<u64>,
+}
+
+/// Increment a generation counter, even when nobody listens.
+pub fn bump(changes: &watch::Sender<u64>) {
+    changes.send_modify(|v| *v = v.wrapping_add(1));
 }
 
 impl JobRegistry {
@@ -69,7 +79,27 @@ impl JobRegistry {
             root,
             locks,
             jobs: Mutex::new(HashMap::new()),
+            changes: watch::channel(0).0,
         })
+    }
+
+    /// Receiver that sees the generation counter grow on every change.
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    /// Ids of photos with a running job.
+    pub fn running(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .jobs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, (job, _))| job.lock().unwrap().status == JobStatus::Running)
+            .map(|(pid, _)| pid.clone())
+            .collect();
+        ids.sort();
+        ids
     }
 
     pub fn root(&self) -> &Root {
@@ -118,7 +148,9 @@ impl JobRegistry {
         let mut meta = self.root.load_meta(pid)?;
         version(&meta, n)?;
         meta.current = n;
-        self.root.save_meta(&meta)
+        self.root.save_meta(&meta)?;
+        bump(&self.changes);
+        Ok(())
     }
 
     /// Delete the photo directory with every version; refused while the photo is busy.
@@ -127,6 +159,7 @@ impl JobRegistry {
         std::fs::remove_dir_all(self.root.photo_dir(pid)?)?;
         drop(guard);
         self.jobs.lock().unwrap().remove(pid);
+        bump(&self.changes);
         Ok(())
     }
 
@@ -175,7 +208,10 @@ impl JobRegistry {
         let ctx = JobCtx {
             job: Arc::clone(&job),
             cancel,
+            changes: self.changes.clone(),
         };
+        drop(jobs);
+        bump(&self.changes);
         let this = Arc::clone(self);
         let pid = pid.to_owned();
         std::thread::spawn(move || this.run(&pid, ctx, f, base_n, guard));
@@ -239,6 +275,8 @@ impl JobRegistry {
                 job.log.push(line);
             }
         }
+        drop(job);
+        bump(&self.changes);
     }
 }
 
@@ -495,5 +533,76 @@ mod tests {
         assert_eq!(probe(), Some(3));
         drop(guard);
         assert_eq!(probe(), Some(0));
+    }
+
+    #[test]
+    fn changes_grow_on_start_log_finish_set_current_and_delete() {
+        let (_t, reg) = setup();
+        let rx = reg.subscribe();
+        let gen = || *rx.borrow();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (logged_tx, logged_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let before = gen();
+        let job = reg
+            .start(
+                PID,
+                "a",
+                "t",
+                None,
+                Box::new(move |ctx, _, _, _| {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv_timeout(SECOND).unwrap();
+                    ctx.log("строка");
+                    logged_tx.send(()).unwrap();
+                    release_rx.recv_timeout(SECOND).unwrap();
+                    Ok(("готово".into(), Extra::new()))
+                }),
+            )
+            .unwrap();
+        entered_rx.recv_timeout(SECOND).unwrap();
+        let started = gen();
+        assert!(started > before, "start");
+        assert_eq!(reg.running(), vec![PID.to_owned()]);
+        release_tx.send(()).unwrap();
+        logged_rx.recv_timeout(SECOND).unwrap();
+        let logged = gen();
+        assert!(logged > started, "log");
+        release_tx.send(()).unwrap();
+        let done = wait(&job, SECOND);
+        assert_eq!(done.status, JobStatus::Done, "{:?}", done.log);
+        // The counter is bumped after the status flips; give the worker a moment.
+        let deadline = Instant::now() + SECOND;
+        while gen() == logged && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let finished = gen();
+        assert!(finished > logged, "finish");
+        assert!(reg.running().is_empty());
+        reg.set_current(PID, 1).unwrap();
+        let current = gen();
+        assert!(current > finished, "set_current");
+        reg.delete(PID).unwrap();
+        assert!(gen() > current, "delete");
+    }
+
+    #[test]
+    fn running_ignores_finished_jobs() {
+        let (t, reg) = setup();
+        let dir = t.path().join("data").join(OTHER);
+        let job = reg
+            .start(
+                OTHER,
+                "b",
+                "t",
+                None,
+                Box::new(move |_, _, _, out| {
+                    std::fs::write(dir.join(out), b"x")?;
+                    Ok(("ok".into(), Extra::new()))
+                }),
+            )
+            .unwrap();
+        assert_eq!(wait(&job, SECOND).status, JobStatus::Done);
+        assert!(reg.running().is_empty());
     }
 }

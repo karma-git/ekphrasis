@@ -216,3 +216,69 @@ async fn compile_failure_and_cleanup_failure_leave_error_status() {
         assert!(!engine.log_lines(&style.id).is_empty());
     }
 }
+
+#[tokio::test]
+async fn compile_bumps_change_counter() {
+    let t = fixture_root();
+    let engine = Styles::new(Root::new(t.path()), runner("generative", 0));
+    let rx = engine.subscribe();
+    let style = engine.create_photo("Warm", "a1b2c3d4e5f6").unwrap();
+    let created = *rx.borrow();
+    assert!(created > 0, "create");
+    engine
+        .compile(&style.id, CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(*rx.borrow() > created, "compile");
+}
+
+#[tokio::test]
+async fn duplicate_copies_a_ready_style_and_edits_stay_on_the_copy() {
+    let t = fixture_root();
+    let engine = Styles::new(Root::new(t.path()), runner("script", 0));
+    let style = engine.create_photo("Warm", "0f1e2d3c4b5a").unwrap();
+    let style = engine
+        .compile(&style.id, CancellationToken::new())
+        .await
+        .unwrap();
+    engine.set_kind(&style.id, "lut").unwrap();
+    let copy = engine.duplicate(&style.id, "").unwrap();
+    assert_ne!(copy.id, style.id);
+    assert_eq!(copy.name, "Warm (копия)");
+    assert_eq!(copy.status, "ready");
+    assert_eq!(copy.kind.as_deref(), Some("lut"));
+    assert_eq!(copy.extra["forked_from"]["id"], style.id.as_str());
+    let dir = engine.root.style_dir(&copy.id).unwrap();
+    for file in ["style.json", "style.cube", "ref_after.png"] {
+        assert!(dir.join(file).is_file(), "{file}");
+    }
+    assert_eq!(engine.root.load_style(&copy.id).unwrap(), copy);
+
+    let (_, changed) = engine
+        .edit(&copy.id, " Cold ", &copy.steps.join("\n"))
+        .unwrap();
+    assert!(!changed);
+    let (edited, changed) = engine.edit(&copy.id, "", "сделай холоднее\n\n").unwrap();
+    assert!(changed);
+    assert_eq!(edited.name, "Cold");
+    assert_eq!(edited.steps, ["сделай холоднее"]);
+    assert_eq!(edited.extra["steps_edited"], true);
+    assert!(engine.edit(&copy.id, "x", " \n").is_err());
+    let original = engine.root.load_style(&style.id).unwrap();
+    assert_eq!(original.name, "Warm");
+    assert_eq!(original.steps, style.steps);
+
+    let named = engine.duplicate(&style.id, " Mine ").unwrap();
+    assert_eq!(named.name, "Mine");
+    let mut busy = engine.root.load_style(&named.id).unwrap();
+    busy.status = "compiling".into();
+    engine.root.save_style(&busy).unwrap();
+    assert!(matches!(
+        engine.duplicate(&named.id, ""),
+        Err(pc_core::Error::Busy)
+    ));
+    assert!(matches!(
+        engine.edit(&named.id, "", "x"),
+        Err(pc_core::Error::Busy)
+    ));
+}
