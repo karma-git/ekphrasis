@@ -1,4 +1,4 @@
-//! Pixel parity with the Python tools (R2.7): reference files from `make_golden.py`.
+//! Pixel parity with the original Python tools (R2.7): frozen reference files in `tests/fixtures/golden`.
 
 use std::path::PathBuf;
 
