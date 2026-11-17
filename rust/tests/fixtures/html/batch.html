@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Пакет «Плёнка» — Photo Codex</title>
+  <link rel="stylesheet" href="/static/style.css?v=1234567890">
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  
+</head>
+<body>
+  <header class="top">
+    <a href="/" class="logo">◐ Photo&nbsp;Codex</a>
+    <nav><a href="/">Фото</a><a href="/styles">Стили и пакеты</a></nav>
+    <span class="spacer"></span>
+    <span class="muted">редактирование через Codex CLI · подписка ChatGPT</span>
+  </header>
+  <main>
+<div class="toolbar">
+  <h2>Пакет: стиль <a href="/styles/5c4b3a2f1e0d">«Плёнка»</a></h2>
+  <span class="muted">· генеративно через Codex
+    · от оригинала</span>
+</div>
+
+
+<div id="batch-items" hx-get="/batches/batch123/items" hx-trigger="every 2s" hx-swap="outerHTML">
+  <div class="progress"><div style="width: 50.0%"></div></div>
+  <p class="muted">1 готово, 1 с ошибкой из 4 · <span class="spinner inline"></span></p>
+  <div class="batch-grid">
+    
+    <div class="batch-item done">
+      <div class="pair">
+        <img src="/img/a1b2c3d4e5f6/v0.jpg" alt="до">
+        
+        <a href="/p/a1b2c3d4e5f6?view=4"><img src="/img/a1b2c3d4e5f6/v4.png" alt="после"></a>
+        
+      </div>
+      <div class="card-meta">
+        <a class="name" href="/p/a1b2c3d4e5f6">лес.jpg</a>
+        <span class="muted">2 с</span>
+      </div>
+      
+      <div class="small qa good">QA 8/10 · лучшая из 2 попыток</div>
+      
+      
+      <details class="small"><summary class="muted">попытки</summary>
+        
+        <div class="attempt"><a href="/img/a1b2c3d4e5f6/v4_a1.png" target="_blank">#1</a>
+          6/10 — Цвет
+          <span class="muted">· цвет 8.1→4.2</span></div>
+        
+        <div class="attempt"><a href="/img/a1b2c3d4e5f6/v4_a2.png" target="_blank">#2</a>
+          8/10 — Готово
+          </div>
+        
+      </details>
+      
+    </div>
+    
+    <div class="batch-item running">
+      <div class="pair">
+        <img src="/img/a1b2c3d4e5f6/v0.jpg" alt="до">
+        <div class="ph"><span class="spinner"></span></div>
+      </div>
+      <div class="card-meta">
+        <a class="name" href="/p/a1b2c3d4e5f6">лес.jpg</a>
+        <span class="muted">2 с</span>
+      </div>
+      
+      <div class="muted small"><b>Правка</b> · Ждём</div>
+      
+    </div>
+    
+    <div class="batch-item queued">
+      <div class="pair">
+        <img src="/img/a1b2c3d4e5f6/v0.jpg" alt="до">
+        <div class="ph">в очереди</div>
+      </div>
+      <div class="card-meta">
+        <a class="name" href="/p/a1b2c3d4e5f6">лес.jpg</a>
+        <span class="muted">2 с</span>
+      </div>
+      
+      
+    </div>
+    
+    <div class="batch-item error">
+      <div class="pair">
+        <img src="/img/a1b2c3d4e5f6/v0.jpg" alt="до">
+        <div class="ph">✖</div>
+      </div>
+      <div class="card-meta">
+        <a class="name" href="/p/a1b2c3d4e5f6">лес.jpg</a>
+        <span class="muted">2 с</span>
+      </div>
+      
+      <div class="err small">Ошибка</div>
+      
+    </div>
+    
+  </div>
+</div>
+</main>
+</body>
+</html>

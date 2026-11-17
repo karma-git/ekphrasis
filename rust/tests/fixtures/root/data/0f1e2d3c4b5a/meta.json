@@ -1,0 +1,46 @@
+{
+  "id": "0f1e2d3c4b5a",
+  "name": "logo.png",
+  "created": 1763200400.0,
+  "size": [
+    40,
+    60
+  ],
+  "current": 1,
+  "versions": [
+    {
+      "n": 0,
+      "file": "v0.png",
+      "parent": null,
+      "prompt": null,
+      "reply": "Оригинал",
+      "created": 1763200400.0
+    },
+    {
+      "n": 1,
+      "file": "v1.png",
+      "parent": 0,
+      "prompt": "отражение по горизонтали, поворот +90°, кроп 50%×50% кадра",
+      "reply": "Готово локально, без Codex",
+      "created": 1763200410.0,
+      "seconds": 0,
+      "mode": "tools",
+      "ops": {
+        "rotate": 90.0,
+        "flip_h": true,
+        "flip_v": false,
+        "crop": {
+          "x": 0.1,
+          "y": 0.0,
+          "w": 0.5,
+          "h": 0.5
+        },
+        "max_side": null,
+        "adj": {
+          "exposure": 0.3,
+          "contrast": 10.0
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "decisions": [
+    {
+      "id": "language",
+      "title": "На чём переписывать?",
+      "options": ["Rust", "Go"],
+      "recommended": "Rust",
+      "answer": "Rust"
+    },
+    {
+      "id": "python-for-codex",
+      "title": "Оставить Python только для кода, который пишет Codex (Pillow-правки, style.py)?",
+      "options": ["Оставить Python для Codex", "Убрать Python полностью"],
+      "recommended": "Оставить Python для Codex",
+      "answer": "Оставить Python для Codex"
+    },
+    {
+      "id": "web-ui",
+      "title": "Веб-интерфейс переносить целиком?",
+      "options": ["Перенести веб целиком", "Только CLI и MCP"],
+      "recommended": "Перенести веб целиком",
+      "answer": "Перенести веб целиком"
+    },
+    {
+      "id": "requirements-review",
+      "title": "Утвердить требования?",
+      "options": ["Утвердить требования", "Изменить требования"],
+      "recommended": "Утвердить требования",
+      "answer": "Утвердить требования"
+    },
+    {
+      "id": "design-review",
+      "title": "Утвердить design?",
+      "options": ["Утвердить Design", "Изменить Design"],
+      "recommended": "Утвердить Design",
+      "answer": "Утвердить Design"
+    },
+    {
+      "id": "tasks-review",
+      "title": "Утвердить список задач?",
+      "options": ["Утвердить Tasks", "Изменить Tasks"],
+      "recommended": "Утвердить Tasks",
+      "answer": "Утвердить Tasks"
+    }
+  ],
+  "blocking": null,
+  "context": {
+    "template": "Photo Codex (Python): app.py, core.py, jobs.py, tools.py, masks.py, styles.py, codex_runner.py"
+  }
+}

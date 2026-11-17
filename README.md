@@ -163,6 +163,64 @@ codex login            # один раз, через ChatGPT
 отчёты хранятся в памяти одного процесса. Доступ рассчитан только на локальный
 личный инструмент, не на общий сервис. Перенос существующих данных не нужен.
 
+## Rust-версия
+
+Каталог `rust/` собирает один файл `photo-codex`: веб, CLI и MCP-сервер. Он работает
+с теми же `data/`, `styles/`, `models/`, `templates/` и `static/`, что и Python-версия.
+Перенос данных не нужен; незнакомые поля в `meta.json` сохраняются. Python- и
+Rust-сервер на одних данных одновременно не запускайте.
+
+```bash
+cd rust
+cargo build --release                      # файл: rust/target/release/photo-codex
+./target/release/photo-codex --root .. doctor
+./target/release/photo-codex --root .. serve --port 8765   # только 127.0.0.1
+```
+
+`--root` (или `PHOTO_CODEX_ROOT`) — корень проекта. `doctor` проверяет `codex`,
+Python с Pillow и numpy, модели и запись в `data/`.
+
+**Python для стилей.** Сам Rust-файл Python не требует, но `style.py` пишет Codex на
+Pillow. Интерпретатор ищется так: `PHOTO_CODEX_PYTHON`, затем `.venv` проекта, затем
+`python3`. Без Pillow компиляция стиля сразу выбирает генеративный режим.
+
+**CLI.** `--json` даёт машинный вывод. Коды выхода: 0 успех, 1 ошибка, 2 неверные
+аргументы, 3 фото занято, 130 Ctrl+C (Codex останавливается, версия не создаётся).
+
+```bash
+photo-codex photos list | import <файлы…> | show <id> | delete <id>
+photo-codex edit <id> "сделай теплее" [--from N] [--model M]
+photo-codex tools apply <id> --ops '<json>' [--from N]
+photo-codex tools auto <id>
+photo-codex tools smartcrop <id> --aspect 4:5
+photo-codex erase <id> --mask mask.png [--engine lama|codex]
+photo-codex background <id> --mode transparent|color|blur
+photo-codex export <id> [--version N] --format jpeg|webp|png [--quality Q] [--max-side PX] -o out.jpg
+photo-codex styles create --name "Тёплый" (--from-photo <id> | --text steps.txt)
+photo-codex styles list | show <style> | compile <style> | apply <style> <id…> [--from-original]
+```
+
+**MCP.** `photo-codex mcp` работает по stdio. Регистрация в Claude Code:
+
+```bash
+claude mcp add photo-codex -- /полный/путь/rust/target/release/photo-codex --root /полный/путь/photo-codex mcp
+```
+
+Для Claude Desktop — та же команда и аргументы в `mcpServers`. Инструменты:
+`list_photos`, `import_photo`, `show_photo`, `edit_photo`, `apply_tools`, `auto_adjust`,
+`smart_crop`, `erase`, `remove_background`, `export_photo`, `list_styles`, `apply_style`,
+`job_status`. `edit_photo` и `apply_style` сразу отдают `job_id`; лог и итог даёт
+`job_status`. Удалять фото через MCP нельзя.
+
+Проверки Rust-версии:
+
+```bash
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
 ## Проверки
 
 Проверки используют стандартный `unittest` и зависимости приложения. Codex,

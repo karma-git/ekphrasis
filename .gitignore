@@ -13,3 +13,8 @@ __pycache__/
 
 # local tooling
 .claude/
+
+# rust build output
+rust/target/
+!/rust/tests/fixtures/root/data/
+!/rust/tests/fixtures/root/styles/

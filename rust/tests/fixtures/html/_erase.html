@@ -1,0 +1,51 @@
+<div id="erase" class="pane tools" data-pane="erase" hidden data-pid="a1b2c3d4e5f6" data-n="3">
+  <div class="tools-scroll">
+    <section>
+      <h4>Маска</h4>
+      <div class="btnrow seg">
+        <button type="button" data-tool="brush" class="active" title="Закрасить, что убрать">🖌 Кисть</button>
+        <button type="button" data-tool="eraser" title="Стереть часть маски">⌫ Ластик</button>
+        <button type="button" data-tool="pick" title="Клик по человеку — выделить или снять">👆 Люди</button>
+      </div>
+      <div class="slider">
+        <label>Размер кисти</label>
+        <input type="range" name="brush" min="4" max="160" value="36">
+        <output id="brush-val">36</output>
+      </div>
+      <div class="btnrow">
+        <button type="button" data-act="people" title="Найти людей на фото (локальная модель U²-Net, ~170 МБ при первом запуске)">👥 Найти людей</button>
+        <button type="button" data-act="undo" title="Отменить последний штрих (Ctrl+Z)">↶</button>
+        <span class="spacer"></span>
+        <button type="button" data-act="clear" class="chip">очистить</button>
+      </div>
+      <div id="people-info" class="muted small"></div>
+    </section>
+
+    <section>
+      <h4>Чем заполнить</h4>
+      <label class="radio"><input type="radio" name="engine" value="lama" checked>
+        <span><b>LaMa</b> — локально, секунды. Хорошо для неба, стен, травы, асфальта.</span></label>
+      <label class="radio"><input type="radio" name="engine" value="codex">
+        <span><b>Codex</b> — генеративно, 1–3 мин. Для сложного фона: толпа, архитектура, узоры.</span></label>
+      <input name="hint" class="hint" placeholder="Подсказка для Codex: что должно быть на месте (необязательно)">
+      <p class="muted small">В обоих случаях меняется только область под маской, остальные пиксели остаются как в оригинале.</p>
+      <button type="button" data-act="erase" class="primary-inline" >Стереть выделенное → v4</button>
+    </section>
+
+    <section>
+      <h4>Фон</h4>
+      <form class="bgform" hx-post="/p/a1b2c3d4e5f6/mask/background" hx-target="#status" hx-swap="innerHTML"
+            hx-on::after-request="if(event.detail.successful) document.querySelector('[data-tab=codex]').click()">
+        <input type="hidden" name="n" value="3">
+        <label class="radio"><input type="radio" name="mode" value="transparent" checked><span>Удалить, прозрачный PNG</span></label>
+        <label class="radio"><input type="radio" name="mode" value="color"><span>Заменить цветом</span>
+          <input type="color" name="color" value="#ffffff"></label>
+        <label class="radio"><input type="radio" name="mode" value="blur"><span>Размыть, как портретный режим</span></label>
+        <div class="slider"><label>Размытие</label><input type="range" name="blur" min="5" max="100" value="45"
+             oninput="this.nextElementSibling.textContent=this.value"><output>45</output></div>
+        <button class="primary-inline" >Применить к фону → v4</button>
+        <p class="muted small">Объект находит локальная модель IS-Net (~170 МБ при первом запуске).</p>
+      </form>
+    </section>
+  </div>
+</div>
