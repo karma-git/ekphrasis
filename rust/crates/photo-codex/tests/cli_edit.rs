@@ -1,0 +1,131 @@
+#![cfg(unix)]
+use assert_cmd::Command;
+use pc_core::store::Root;
+use pc_core::testing::{fixture_root, TestRoot};
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+
+const PID: &str = "a1b2c3d4e5f6";
+
+fn fake(t: &TestRoot, body: &str) {
+    let bin = t.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let path = bin.join("codex");
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\n/bin/cat >prompt.txt\nprintf '%s\\n' \"$@\" >args.txt\n{body}\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn raw_cmd(t: &TestRoot) -> std::process::Command {
+    let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("photo-codex"));
+    let path = std::env::join_paths(std::iter::once(t.path().join("bin")).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .unwrap();
+    c.env("PATH", path)
+        .env("OPENAI_API_KEY", "fake-test-key")
+        .env("PHOTO_CODEX_PYTHON", "/missing/python")
+        .env_remove("PHOTO_CODEX_ROOT")
+        .arg("--root")
+        .arg(t.path());
+    c
+}
+
+fn cmd(t: &TestRoot) -> Command {
+    Command::from_std(raw_cmd(t))
+}
+
+#[test]
+fn edit_uses_only_selected_branch_and_logs_to_stderr() {
+    let t = fixture_root();
+    fake(
+        &t,
+        r#"
+if [ "${OPENAI_API_KEY+x}" = x ]; then exit 42; fi
+/bin/cp v2.png v4.png
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Готово"}}'
+"#,
+    );
+    let out = cmd(&t)
+        .args([
+            "--json",
+            "edit",
+            PID,
+            "новая правка",
+            "--from",
+            "2",
+            "--model",
+            "test-model",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(meta["versions"][4]["parent"], 2);
+    assert_eq!(meta["current"], 4);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("💬 Готово"));
+    let dir = t.path().join("data").join(PID);
+    let prompt = std::fs::read_to_string(dir.join("prompt.txt")).unwrap();
+    assert!(prompt.contains("- убери людей"));
+    assert!(!prompt.contains("- добавь зерно"));
+    assert!(!prompt.contains("- сделай теплее"));
+    assert!(prompt.contains("Do NOT use Pillow"));
+    assert!(std::fs::read_to_string(dir.join("args.txt"))
+        .unwrap()
+        .contains("-m\ntest-model"));
+}
+
+#[test]
+fn failure_removes_partial_output_and_keeps_metadata() {
+    let t = fixture_root();
+    fake(&t, "echo partial >v4.png\nexit 7");
+    cmd(&t).args(["edit", PID, "запрос"]).assert().code(1);
+    let root = Root::new(t.path());
+    assert_eq!(root.load_meta(PID).unwrap().current, 3);
+    assert!(!root.photo_dir(PID).unwrap().join("v4.png").exists());
+}
+
+#[test]
+fn sigint_kills_codex_and_creates_no_version() {
+    let t = fixture_root();
+    fake(&t, "echo partial >v4.png\necho ready >ready\n/bin/sleep 30");
+    let mut command = raw_cmd(&t);
+    command.args(["edit", PID, "запрос"]);
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let dir = t.path().join("data").join(PID);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !dir.join("ready").exists() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("fake Codex did not start");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGINT);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert_eq!(status.code(), Some(130));
+            break;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("CLI did not stop after SIGINT");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(Root::new(t.path()).load_meta(PID).unwrap().current, 3);
+    assert!(!dir.join("v4.png").exists());
+}

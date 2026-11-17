@@ -20,7 +20,7 @@
       <div class="small qa {% if it.score >= 7 %}good{% else %}weak{% endif %}">QA {{ it.score }}/10{% if it.attempts|length > 1 %} · лучшая из {{ it.attempts|length }} попыток{% endif %}</div>
       {% endif %}
       {% if it.status == 'error' %}<div class="err small">{{ it.message }}</div>
-      {% elif it.status == 'running' %}<div class="muted small">{% if it.phase %}<b>{{ it.phase }}</b> · {% endif %}{{ (it.log[-1] if it.log else '')|truncate(90) }}</div>
+      {% elif it.status == 'running' %}<div class="muted small">{% if it.phase %}<b>{{ it.phase }}</b> · {% endif %}{{ (it.log[-1] if it.log else '')|truncate(length=90) }}</div>
       {% elif it.status == 'done' and it.attempts %}
       <details class="small"><summary class="muted">попытки</summary>
         {% for a in it.attempts %}

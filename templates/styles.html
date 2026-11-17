@@ -27,7 +27,7 @@
             {% elif s.kind == 'lut' %}🎛 LUT — только цвет, мгновенно
             {% else %}🎨 генеративный — через Codex{% endif %}
           </div>
-          <div class="muted small">{{ s.steps|length }} шаг(ов): {{ s.steps|join(' → ')|truncate(110) }}</div>
+            <div class="muted small">{{ s.steps|length }} шаг(ов): {{ s.steps|join(' → ')|truncate(length=110) }}</div>
         </div>
       </a>
       {% endfor %}

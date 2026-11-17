@@ -1,0 +1,35 @@
+{
+  "id": "5c4b3a2f1e0d",
+  "name": "Плёнка",
+  "created": 1763200450.0,
+  "steps": [
+    "сделай теплее",
+    "добавь зерно"
+  ],
+  "source": {
+    "photo": "a1b2c3d4e5f6",
+    "photo_name": "лес.jpg",
+    "version": 3
+  },
+  "ref_before": "ref_before.jpg",
+  "ref_after": "ref_after.png",
+  "sample": null,
+  "status": "ready",
+  "kind": "generative",
+  "brief": "Тёплая плёнка с зерном.",
+  "summary": "Тёплая плёнка",
+  "lut": null,
+  "compiled": 1763200460.0,
+  "compile_log": [
+    "Codex анализирует стиль…",
+    "✓ готово"
+  ],
+  "error": null,
+  "settings": {
+    "harmonize": true,
+    "harmonize_strength": 0.6,
+    "qa": true,
+    "qa_threshold": 7,
+    "qa_attempts": 2
+  }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "pc-masks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pc-core.workspace = true
+pc-imaging.workspace = true
+pc-codex.workspace = true
+tokio-util.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+image.workspace = true
+serde.workspace = true
+ort = "=2.0.0-rc.15"
+ureq = "3"
+fs2.workspace = true

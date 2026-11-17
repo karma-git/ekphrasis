@@ -1,0 +1,44 @@
+{
+  "id": "9a8b7c6d5e4f",
+  "name": "портрет.jpg",
+  "created": 1763200500.0,
+  "size": [
+    48,
+    64
+  ],
+  "current": 1,
+  "versions": [
+    {
+      "n": 0,
+      "file": "v0.jpg",
+      "parent": null,
+      "prompt": null,
+      "reply": "Оригинал",
+      "created": 1763200500.0
+    },
+    {
+      "n": 1,
+      "file": "v1.png",
+      "parent": 0,
+      "prompt": "Стиль «Плёнка»",
+      "reply": "Готово. · QA 8/10",
+      "created": 1763200600.0,
+      "seconds": 95,
+      "style": "5c4b3a2f1e0d",
+      "mode": "generative",
+      "attempts": [
+        {
+          "file": "v1_a1.png",
+          "reply": "Готово.",
+          "score": 8,
+          "reason": "Похоже на эталон.",
+          "color_dist": [
+            11.5,
+            4.7
+          ]
+        }
+      ],
+      "score": 8
+    }
+  ]
+}

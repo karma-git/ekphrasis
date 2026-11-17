@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+pc-core = { path = "crates/pc-core" }
+pc-imaging = { path = "crates/pc-imaging" }
+pc-masks = { path = "crates/pc-masks" }
+pc-codex = { path = "crates/pc-codex" }
+pc-styles = { path = "crates/pc-styles" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+clap = { version = "4", features = ["derive", "env"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4"] }
+fs2 = "0.4"
+dashmap = "6"
+image = "0.25"
+tempfile = "3"

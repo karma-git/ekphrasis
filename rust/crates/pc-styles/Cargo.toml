@@ -1,0 +1,16 @@
+[package]
+name = "pc-styles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pc-core.workspace = true
+pc-codex.workspace = true
+pc-imaging.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+fs2.workspace = true

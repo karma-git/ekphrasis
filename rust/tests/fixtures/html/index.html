@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photo Codex</title>
+  <link rel="stylesheet" href="/static/style.css?v=1234567890">
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  
+</head>
+<body>
+  <header class="top">
+    <a href="/" class="logo">◐ Photo&nbsp;Codex</a>
+    <nav><a href="/">Фото</a><a href="/styles">Стили и пакеты</a></nav>
+    <span class="spacer"></span>
+    <span class="muted">редактирование через Codex CLI · подписка ChatGPT</span>
+  </header>
+  <main>
+<form class="upload" action="/upload" method="post" enctype="multipart/form-data">
+  <label class="drop">
+    <input type="file" name="files" accept="image/png,image/jpeg,image/webp" multiple required
+           onchange="this.form.submit()">
+    <strong>Открыть фото</strong>
+    <span class="muted">PNG, JPEG, WebP — можно несколько</span>
+  </label>
+</form>
+
+
+<form action="/apply" method="post" id="bulk">
+  <div class="bulkbar">
+    <label><input type="checkbox" onchange="document.querySelectorAll('.pick').forEach(c=>c.checked=this.checked)"> выбрать все</label>
+    <span class="spacer"></span>
+    
+    <select name="style_id" required>
+      <option value="5c4b3a2f1e0d">Плёнка · генеративный</option>
+    </select>
+    <label class="muted"><input type="checkbox" name="from_original" value="1"> от оригинала</label>
+    <button class="primary-inline">Применить стиль к выбранным</button>
+    
+  </div>
+  <section class="grid">
+    
+    <div class="card">
+      <input type="checkbox" class="pick" name="photo_ids" value="0f1e2d3c4b5a" title="Выбрать">
+      <a href="/p/0f1e2d3c4b5a"><img src="/img/0f1e2d3c4b5a/v1.png" alt="logo.png" loading="lazy"></a>
+      <div class="card-meta">
+        <span class="name">logo.png</span>
+        <span class="muted">1 правок</span>
+      </div>
+    </div>
+    
+    <div class="card">
+      <input type="checkbox" class="pick" name="photo_ids" value="9a8b7c6d5e4f" title="Выбрать">
+      <a href="/p/9a8b7c6d5e4f"><img src="/img/9a8b7c6d5e4f/v1.png" alt="портрет.jpg" loading="lazy"></a>
+      <div class="card-meta">
+        <span class="name">портрет.jpg</span>
+        <span class="muted">1 правок</span>
+      </div>
+    </div>
+    
+    <div class="card">
+      <input type="checkbox" class="pick" name="photo_ids" value="a1b2c3d4e5f6" title="Выбрать">
+      <a href="/p/a1b2c3d4e5f6"><img src="/img/a1b2c3d4e5f6/v3.png" alt="лес.jpg" loading="lazy"></a>
+      <div class="card-meta">
+        <span class="name">лес.jpg</span>
+        <span class="muted">3 правок</span>
+      </div>
+    </div>
+    
+  </section>
+</form>
+
+</main>
+</body>
+</html>
