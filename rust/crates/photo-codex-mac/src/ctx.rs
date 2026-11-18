@@ -1,4 +1,4 @@
-//! What every screen needs: the shared `App`, caches, server and flags.
+//! What every screen needs: the shared `App`, caches and flags.
 
 use std::sync::Arc;
 

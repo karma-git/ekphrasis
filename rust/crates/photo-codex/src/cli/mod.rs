@@ -92,11 +92,6 @@ fn dispatch(app: &App, out: &Out, command: Command) -> pc_core::Result<u8> {
         }
         Command::Photos(cmd) => photos::run(app, out, cmd).map(|_| exit::OK),
         Command::Doctor => Ok(doctor::run(app, out)),
-        Command::Serve { host, port } => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(photo_codex::web::serve(app.clone(), &host, port))
-            .map(|_| exit::OK),
         Command::Tools(cmd) => tools::run(app, out, cmd).map(|_| exit::OK),
         Command::Export(args) => tools::export(app, out, args).map(|_| exit::OK),
         Command::StyleRender { .. } => unreachable!("handled before the project root is resolved"),

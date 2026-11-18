@@ -3,7 +3,7 @@ name = "photo-codex-mac"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Photo Codex: native macOS app with the built-in server"
+description = "Photo Codex: native macOS app"
 
 [[bin]]
 name = "photo-codex-mac"
@@ -29,7 +29,6 @@ muda = "0.21"
 rfd = "0.18"
 dark-light = "3"
 notify = "8"
-include_dir = "0.7"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"

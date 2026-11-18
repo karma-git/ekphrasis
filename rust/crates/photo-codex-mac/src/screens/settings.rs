@@ -1,28 +1,23 @@
-//! Settings: folder, server port, autostart, environment checks (requirements R1.4, R2.5, R3).
+//! Settings: folder and environment checks (requirements R1.4, R3).
 
-use iced::widget::{button, checkbox, column, container, row, scrollable, space, text, text_input};
+use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Task};
 use photo_codex::doctor::Check;
 
 use crate::app::Message;
 use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::muted;
-use crate::settings::{valid_port, Settings};
 use crate::theme;
 
 #[derive(Debug, Clone)]
 pub enum Msg {
     Checks(Res<Vec<Check>>),
     Recheck,
-    Port(String),
-    SavePort,
-    Autostart(bool),
     ChangeRoot,
 }
 
 pub struct SettingsScreen {
     pub checks: Option<Vec<Check>>,
-    pub port: String,
 }
 
 pub fn run_checks(ctx: &Ctx) -> Task<Message> {
@@ -39,23 +34,12 @@ pub fn run_checks(ctx: &Ctx) -> Task<Message> {
     )
 }
 
-/// `Some(port)` when the text is a usable port (1024–65535).
-pub fn parse_port(s: &str) -> Option<u16> {
-    s.trim().parse::<u16>().ok().filter(|p| valid_port(*p))
-}
-
 impl SettingsScreen {
-    pub fn new(ctx: &Ctx, settings: &Settings) -> (Self, Task<Message>) {
-        (
-            Self {
-                checks: None,
-                port: settings.port.to_string(),
-            },
-            run_checks(ctx),
-        )
+    pub fn new(ctx: &Ctx) -> (Self, Task<Message>) {
+        (Self { checks: None }, run_checks(ctx))
     }
 
-    pub fn view<'a>(&'a self, ctx: &'a Ctx, settings: &'a Settings) -> Element<'a, Message> {
+    pub fn view<'a>(&'a self, ctx: &'a Ctx) -> Element<'a, Message> {
         let wrap = Message::Settings;
         let folder = card(column![
             text(crate::i18n::tr("Папка Photo Codex"))
@@ -66,40 +50,6 @@ impl SettingsScreen {
                 .style(theme::secondary)
                 .on_press(wrap(Msg::ChangeRoot)),
         ]);
-        let port_ok = parse_port(&self.port).is_some();
-        let mut server = column![
-            text(crate::i18n::tr("Сервер"))
-                .size(crate::theme::HEADING)
-                .font(crate::theme::STRONG),
-            row![
-                text(crate::i18n::tr("Порт")).width(80),
-                text_input("8765", &self.port)
-                    .style(crate::theme::input)
-                    .on_input(move |s| wrap(Msg::Port(s)))
-                    .on_submit(wrap(Msg::SavePort))
-                    .width(110),
-                button(text(crate::i18n::tr("Сохранить")))
-                    .style(theme::secondary)
-                    .on_press_maybe(port_ok.then_some(wrap(Msg::SavePort))),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-            checkbox(settings.autostart_server)
-                .style(crate::theme::checkbox)
-                .label(crate::i18n::tr("Запускать сервер при старте"))
-                .on_toggle(move |v| wrap(Msg::Autostart(v))),
-            text(crate::i18n::tr("Сервер слушает только 127.0.0.1."))
-                .size(crate::theme::SMALL)
-                .style(muted),
-        ]
-        .spacing(10);
-        if !port_ok {
-            server = server.push(
-                text(crate::i18n::tr("Порт — число от 1024 до 65535"))
-                    .size(crate::theme::SMALL)
-                    .style(muted),
-            );
-        }
         let mut env = column![row![
             text(crate::i18n::tr("Окружение"))
                 .size(crate::theme::HEADING)
@@ -144,7 +94,6 @@ impl SettingsScreen {
                     .size(crate::theme::TITLE)
                     .font(crate::theme::STRONG),
                 folder,
-                card(server),
                 card(env)
             ]
             .spacing(16)
@@ -191,16 +140,4 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .width(Length::Fill)
         .style(theme::card)
         .into()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ports_below_1024_are_refused() {
-        assert_eq!(parse_port("80"), None);
-        assert_eq!(parse_port("abc"), None);
-        assert_eq!(parse_port(" 9000 "), Some(9000));
-    }
 }

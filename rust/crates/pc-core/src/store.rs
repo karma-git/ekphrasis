@@ -11,7 +11,7 @@ use crate::meta::{read_json, write_json, Extra, PhotoMeta, StyleMeta, Version};
 pub const IMAGE_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 pub const BROKEN_HISTORY: &str = "История версий повреждена — выберите другую ветку";
 
-/// The project directory with `data/`, `styles/`, `models/`, `templates/`, `static/`, `presets.yaml`.
+/// The project directory with `data/`, `styles/`, `models/`, `presets.yaml`.
 #[derive(Debug, Clone)]
 pub struct Root {
     base: PathBuf,
@@ -48,14 +48,8 @@ impl Root {
     pub fn models(&self) -> PathBuf {
         self.base.join("models")
     }
-    pub fn templates(&self) -> PathBuf {
-        self.base.join("templates")
-    }
-    pub fn static_dir(&self) -> PathBuf {
-        self.base.join("static")
-    }
 
-    /// Create `data/` and `styles/` like the Python app does at import time.
+    /// Create `data/` and `styles/`.
     pub fn ensure_dirs(&self) -> Result<()> {
         std::fs::create_dir_all(self.data())?;
         std::fs::create_dir_all(self.styles())?;
