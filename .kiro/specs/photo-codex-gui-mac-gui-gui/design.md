@@ -1,28 +1,28 @@
-# Дизайн: Photo Codex для Mac (нативное GUI на Rust)
+# Дизайн: Ekphrasis для Mac (нативное GUI на Rust)
 
 Основа: `requirements.md` этого спека. Ссылки вида «R6.3» — на его пункты,
 «N1» — на нефункциональные требования.
 
 ## 1. Обзор
 
-Добавляем в Rust-workspace (`rust/`) новый крейт `photo-codex-mac` — бинарник с окном на
+Добавляем в Rust-workspace (`rust/`) новый крейт `ekphrasis-mac` — бинарник с окном на
 [iced](https://github.com/iced-rs/iced) (рендер через wgpu/Metal). Он в одном процессе:
 
-1. создаёт одно состояние `photo_codex::app::App` (как `photo-codex serve`);
-2. запускает встроенный axum-сервер из `photo_codex::web` в своём tokio-рантайме;
-3. рисует нативный интерфейс, который вызывает те же функции крейтов `pc-*`, что веб и CLI.
+1. создаёт одно состояние `ekphrasis::app::App` (как `ekphrasis serve`);
+2. запускает встроенный axum-сервер из `ekphrasis::web` в своём tokio-рантайме;
+3. рисует нативный интерфейс, который вызывает те же функции крейтов `ek-*`, что веб и CLI.
 
 Окно и сервер делят один `App`. Поэтому у них общие `JobRegistry`, `PhotoLocks`,
 `Styles` и `Batches` (R2.7). Формат `data/` и `styles/` не меняется (R12.1).
 
 ```mermaid
 flowchart LR
-  subgraph proc["Процесс Photo Codex.app"]
+  subgraph proc["Процесс Ekphrasis.app"]
     UI["iced UI<br/>(главный поток)"]
     RT["tokio runtime<br/>(рабочие потоки)"]
     APP["App<br/>jobs · locks · styles · batches"]
     SRV["axum server<br/>127.0.0.1:PORT"]
-    SVC["photo_codex::service<br/>(общие операции)"]
+    SVC["ekphrasis::service<br/>(общие операции)"]
     BUS["Events<br/>(watch-каналы)"]
     UI -- Task::perform --> SVC
     SRV --> SVC
@@ -43,14 +43,14 @@ flowchart LR
 | Решение | Выбор | Почему |
 |---|---|---|
 | GUI-библиотека | iced 0.14, фичи `wgpu`, `image`, `canvas`, `tokio`, `advanced` | Чистый Rust, рисует на GPU, архитектура Elm (состояние → сообщение → обновление) хорошо ложится на экраны. Есть `canvas` для кропа и маски. |
-| Где живёт логика | Новый модуль `photo_codex::service`; веб-обработчики и GUI вызывают его | Сейчас часть логики (превью, авто, умный кроп, экспорт, поиск людей, импорт) лежит в `web/*.rs`. Вынос убирает дубли и даёт побайтное совпадение (R7.9). |
+| Где живёт логика | Новый модуль `ekphrasis::service`; веб-обработчики и GUI вызывают его | Сейчас часть логики (превью, авто, умный кроп, экспорт, поиск людей, импорт) лежит в `web/*.rs`. Вынос убирает дубли и даёт побайтное совпадение (R7.9). |
 | Обновление по событию | `tokio::sync::watch` счётчик поколений в `JobRegistry`, `Styles`, `Batches` + `notify` по `data/` и `styles/` | Без опроса раз в 1,5 с (R6.3, R11.3). Внешние изменения ловит наблюдатель файлов (R4.6). |
 | Сервер внутри | Новая функция `web::serve_until(app, port, CancellationToken)` | Можно останавливать и запускать сервер без выхода (R2.4). Старая `serve` вызывает её с Ctrl+C. |
 | Нативное меню macOS | крейт `muda` | iced не умеет системное меню. `muda` вешает `NSMenu` на приложение, события приходят в канал (N6). |
 | Диалоги файлов | крейт `rfd` | Нативные `NSOpenPanel`/`NSSavePanel` (R1.2, R4.2, R8.2, R10.5). |
 | Тема | крейт `dark-light`, проверка при старте и при фокусе окна | iced не следит за темой macOS сам (N4). |
-| Настройки | `~/Library/Application Support/Photo Codex/settings.json` (serde_json) | Уже есть в зависимостях; не нужен новый формат. |
-| Лог | `tracing` + `tracing-appender` в `~/Library/Logs/Photo Codex/app.log` | N10. Ротация по дням. |
+| Настройки | `~/Library/Application Support/Ekphrasis/settings.json` (serde_json) | Уже есть в зависимостях; не нужен новый формат. |
+| Лог | `tracing` + `tracing-appender` в `~/Library/Logs/Ekphrasis/app.log` | N10. Ротация по дням. |
 | Упаковка | скрипт `rust/scripts/bundle-mac.sh` + `Info.plist` + `iconutil` + ad-hoc `codesign -s -` | Без сторонних упаковщиков. Подписи Apple нет (вне рамок). |
 | Ресурсы для нового корня | `include_dir!` для `templates/`, `static/`, `presets.yaml` | Нужны серверу в новом корне (R1.3). |
 
@@ -58,7 +58,7 @@ flowchart LR
 
 Поведение веба, CLI и MCP не меняется (R12.2). Меняется только расположение кода.
 
-### 3.1 `pc-core`
+### 3.1 `ek-core`
 
 - `JobRegistry` получает поле `changes: watch::Sender<u64>` и метод
   `subscribe() -> watch::Receiver<u64>`. Счётчик растёт при `start`, каждой строке
@@ -66,13 +66,13 @@ flowchart LR
 - `JobRegistry::running() -> Vec<String>` — id фото с задачей в статусе `Running`
   (нужно для R2.8 и R1.4).
 
-### 3.2 `pc-styles`
+### 3.2 `ek-styles`
 
 - `Styles` и `Batches` получают такой же счётчик `watch::Sender<u64>` и `subscribe()`.
   Растёт при `log`, смене статуса стиля, изменении элемента пакета.
 - `Batches::running() -> Vec<String>` — id незавершённых пакетов.
 
-### 3.3 `photo-codex` (библиотека)
+### 3.3 `ekphrasis` (библиотека)
 
 Новые модули:
 
@@ -104,18 +104,18 @@ pub fn apply_style(app: &App, sid: &str, photos: &[String], new_files: &[PathBuf
 
 ### 3.4 Окружение процесса (R3.4)
 
-Функция `photo_codex_mac::env::fix_path()` при старте, до создания `App`:
+Функция `ekphrasis_mac::env::fix_path()` при старте, до создания `App`:
 
 1. берёт `PATH` из `/bin/zsh -l -c 'printf %s "$PATH"'` (тайм-аут 2 с; при ошибке пропускает);
 2. добавляет `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, если их нет;
 3. ставит итог в `PATH` процесса.
 
-Поиск Python не меняется: `PHOTO_CODEX_PYTHON` → `.venv` корня → `python3` (`pc_codex::python::detect`).
+Поиск Python не меняется: `EKPHRASIS_PYTHON` → `.venv` корня → `python3` (`ek_codex::python::detect`).
 
-## 4. Крейт `photo-codex-mac`
+## 4. Крейт `ekphrasis-mac`
 
 ```
-rust/crates/photo-codex-mac/
+rust/crates/ekphrasis-mac/
   Cargo.toml
   assets/icon.png            1024×1024, из него собирается .icns
   assets/Info.plist
@@ -149,7 +149,7 @@ rust/crates/photo-codex-mac/
   tests/
 ```
 
-Зависимости: `photo-codex` (lib), `pc-*`, `iced`, `muda`, `rfd`, `dark-light`, `notify`,
+Зависимости: `ekphrasis` (lib), `ek-*`, `iced`, `muda`, `rfd`, `dark-light`, `notify`,
 `include_dir`, `tracing`, `tracing-subscriber`, `tracing-appender`, `fs2`, `tokio`,
 `tokio-util`, `image`, `serde`, `serde_json`, `anyhow`, `directories`.
 
@@ -162,7 +162,7 @@ sequenceDiagram
   participant B as bootstrap
   participant S as ServerCtl
   participant U as iced
-  M->>M: tracing → ~/Library/Logs/Photo Codex/app.log
+  M->>M: tracing → ~/Library/Logs/Ekphrasis/app.log
   M->>I: захватить сокет
   alt уже запущено
     I-->>M: отправить "activate" и выйти
@@ -173,14 +173,14 @@ sequenceDiagram
     B->>U: экран «Выберите папку» (rfd)
   end
   B->>B: ensure_dirs + копия встроенных ресурсов
-  B->>B: App::new(root), лок data/.photo-codex-gui.lock
+  B->>B: App::new(root), лок data/.ekphrasis-gui.lock
   M->>S: start(port) если autostart_server
   M->>U: галерея
 ```
 
 ### 4.2 Один экземпляр (R1.6)
 
-Unix-сокет `~/Library/Application Support/Photo Codex/instance.sock`.
+Unix-сокет `~/Library/Application Support/Ekphrasis/instance.sock`.
 Первый процесс слушает его. Второй подключается, пишет `activate\n` и выходит с кодом 0.
 Первый по сообщению делает `window::gain_focus`. Если подключиться нельзя, а файл есть,
 он устарел: удаляем и слушаем сами. При запуске из Finder macOS сам не даёт открыть второй
@@ -191,10 +191,10 @@ Unix-сокет `~/Library/Application Support/Photo Codex/instance.sock`.
 - `bootstrap::prepare(root)`: `Root::ensure_dirs()`; для `templates/`, `static/`,
   `presets.yaml` — если в корне нет, пишет встроенную копию из `include_dir!`.
   Существующие файлы не трогает.
-- Лок `data/.photo-codex-gui.lock` (`fs2::try_lock_exclusive`). Не взяли → баннер
-  «На этой папке уже работает другое окно Photo Codex». Работа не блокируется.
-- Если порт сервера занят и `GET http://127.0.0.1:PORT/` отвечает HTML с «Photo Codex» —
-  баннер «На порту PORT уже работает сервер Photo Codex. Не запускайте два сервера на одних данных».
+- Лок `data/.ekphrasis-gui.lock` (`fs2::try_lock_exclusive`). Не взяли → баннер
+  «На этой папке уже работает другое окно Ekphrasis». Работа не блокируется.
+- Если порт сервера занят и `GET http://127.0.0.1:PORT/` отвечает HTML с «Ekphrasis» —
+  баннер «На порту PORT уже работает сервер Ekphrasis. Не запускайте два сервера на одних данных».
 - Смена корня: если `jobs.running()` или `batches.running()` не пусты — диалог
   «Идут задачи: N. Дождаться / Отменить и сменить / Не менять». Затем сервер
   останавливается, создаётся новый `App`, сервер запускается снова.
@@ -257,7 +257,7 @@ enum Message { Nav(Route), Gallery(gallery::Msg), Photo(photo::Msg), ...,
 ### 5.3 Кэш картинок (R4.5, N2, N3)
 
 - Миниатюры 320 px (по длинной стороне), JPEG q85, на диске
-  `~/Library/Caches/Photo Codex/thumbs/<pid>/<file>-<mtime>.jpg`. Не в `data/`,
+  `~/Library/Caches/Ekphrasis/thumbs/<pid>/<file>-<mtime>.jpg`. Не в `data/`,
   чтобы не менять формат данных.
 - Генерация в пуле из `available_parallelism() - 1` потоков, по очереди видимых карточек.
 - В памяти: LRU `image::Handle` миниатюр на 2000 штук, превью экрана фото — LRU на 8 штук.
@@ -300,11 +300,11 @@ Cmd+клик / Shift+клик выделяет, Cmd+A — всё. Панель �
 
 ### 6.4 Инструменты (R7)
 
-Состояние вкладки = `pc_imaging::ops::Ops` (те же поля, что JSON веба).
+Состояние вкладки = `ek_imaging::ops::Ops` (те же поля, что JSON веба).
 
 - `crop.rs`: canvas поверх просмотрщика. Рамка с 8 ручками, перетаскивание и изменение
   размера, удержание пропорции. Поворот на угол `rot_quarter*90 + straighten`; рамка
-  ограничивается вписанным прямоугольником из `pc_imaging::geometry::inscribed_rect` —
+  ограничивается вписанным прямоугольником из `ek_imaging::geometry::inscribed_rect` —
   это перенос логики `static/tools.js` (функции границ рамки) в Rust с теми же формулами.
 - Ползунки — `slider` с диапазонами из `_tools.html`; двойной клик (два `on_press` за 300 мс)
   сбрасывает в 0.
@@ -332,7 +332,7 @@ Cmd+клик / Shift+клик выделяет, Cmd+A — всё. Панель �
 - Заливка: LaMa / Codex (+ подсказка) → `service::start_erase`. Фон: прозрачный / цвет
   (`color_picker` на iced) / размытие → `service::start_background`. Обе операции — обычные
   задачи `JobRegistry`, вывод как во вкладке Codex.
-- Загрузка моделей (R9.6): `pc_masks::runtime::ensure_model` пишет в лог строки прогресса;
+- Загрузка моделей (R9.6): `ek_masks::runtime::ensure_model` пишет в лог строки прогресса;
   вкладка показывает последнюю строку и полосу по процентам из неё. При открытии вкладки —
   `segmenter.warm()` в рабочем потоке.
 
@@ -365,13 +365,13 @@ Cmd+клик / Shift+клик выделяет, Cmd+A — всё. Панель �
 - Окно: `titlebar_transparent`, `fullsize_content_view` (macOS-настройки iced/winit),
   минимум 1000×680.
 - Тексты кнопок и сообщений берутся из шаблонов веба один в один (N5).
-- Меню `muda`: «Photo Codex» (О программе, Настройки… Cmd+,, Выйти Cmd+Q),
+- Меню `muda`: «Ekphrasis» (О программе, Настройки… Cmd+,, Выйти Cmd+Q),
   «Файл» (Открыть фото… Cmd+O, Экспорт… Cmd+E), «Правка» (Отменить Cmd+Z, Выбрать все Cmd+A),
   «Вид» (Галерея Cmd+1, Стили Cmd+2), «Сервер» (Запустить, Остановить, Открыть в браузере).
 
 ## 8. Ошибки (N9)
 
-- Все вызовы `service`/`pc-*` возвращают `pc_core::Result`. Ошибка → `Banner { text, kind }`
+- Все вызовы `service`/`ek-*` возвращают `ek_core::Result`. Ошибка → `Banner { text, kind }`
   вверху экрана, закрывается крестиком или через 8 с. `Error::Busy` показывает
   `BUSY_MESSAGE` («Фото сейчас обрабатывается — подождите»).
 - Паника в рабочем потоке ловится `spawn_blocking` (`JoinError`) → баннер «Внутренняя ошибка»,
@@ -383,24 +383,24 @@ Cmd+клик / Shift+клик выделяет, Cmd+A — всё. Панель �
 
 `rust/scripts/bundle-mac.sh`:
 
-1. `cargo build --release -p photo-codex-mac --target aarch64-apple-darwin`;
-2. собирает `target/bundle/Photo Codex.app/Contents/{MacOS,Resources}`;
-3. `Info.plist`: `CFBundleIdentifier=dev.photocodex.app`, `LSMinimumSystemVersion=13.0`,
+1. `cargo build --release -p ekphrasis-mac --target aarch64-apple-darwin`;
+2. собирает `target/bundle/Ekphrasis.app/Contents/{MacOS,Resources}`;
+3. `Info.plist`: `CFBundleIdentifier=dev.ekphrasis.app`, `LSMinimumSystemVersion=13.0`,
    `NSHighResolutionCapable=true`, `CFBundleDocumentTypes` для PNG/JPEG/WebP
    (перетаскивание на иконку);
 4. `.icns` из `assets/icon.png` через `sips` и `iconutil`;
-5. `codesign --force --deep -s - "Photo Codex.app"`.
+5. `codesign --force --deep -s - "Ekphrasis.app"`.
 
 `ort` (ONNX Runtime) уже линкуется статически через `download-binaries`, отдельные dylib не нужны.
 Скрипт проверяет это: `otool -L` не должен показывать `libonnxruntime`.
 
 ## Дополнение от 2026-11-17: язык, HEIC и Instagram
 
-- `photo-codex-mac::i18n` читает `CFLocaleCopyPreferredLanguages` до создания окна
+- `ekphrasis-mac::i18n` читает `CFLocaleCopyPreferredLanguages` до создания окна
   и родного меню. `ru` использует русские строки, остальные языки — английские.
   Переводятся строки окна и меню; пользовательские данные сохраняют исходный текст.
   Пакет объявляет `en` и `ru` в `CFBundleLocalizations`.
-- `pc-core::upload` распознаёт контейнер HEIF по сигнатуре `ftyp`, проверяет размеры
+- `ek-core::upload` распознаёт контейнер HEIF по сигнатуре `ftyp`, проверяет размеры
   через `sips`, затем конвертирует во временный PNG. Дальше работает прежний импорт
   с проверкой числа пикселей и ориентации. Входной файл не изменяется.
 - `screens::instagram` открывается из галереи. Черновик хранит идентификаторы фото
@@ -420,8 +420,8 @@ Cmd+клик / Shift+клик выделяет, Cmd+A — всё. Панель �
 
 | Уровень | Что | Как |
 |---|---|---|
-| Юнит `pc-core`, `pc-styles` | счётчик изменений растёт на start/log/finish/set_current/delete; `running()` | `cargo test -p pc-core -p pc-styles` |
-| Юнит `photo-codex` | `service::*` даёт те же байты, что старые обработчики (фикстуры `rust/tests/fixtures`) | сравнение с ответами веба до переноса |
+| Юнит `ek-core`, `ek-styles` | счётчик изменений растёт на start/log/finish/set_current/delete; `running()` | `cargo test -p ek-core -p ek-styles` |
+| Юнит `ekphrasis` | `service::*` даёт те же байты, что старые обработчики (фикстуры `rust/tests/fixtures`) | сравнение с ответами веба до переноса |
 | Регрессия | все существующие тесты веба, CLI, MCP проходят без правок ожиданий | `cargo test --workspace` |
 | Сервер | `serve_until`: старт, занятый порт → ошибка, стоп по токену, задача переживает стоп | тест на `127.0.0.1:0` и занятом порту |
 | GUI-логика | `update` экранов на фейковом `App` (`with_dependencies` + `FakeRunner` + фейковый `Segmenter`): правка → лог → новая версия; отмена; занятость; импорт; выход с задачами | `iced::Task` не исполняется, проверяется состояние и выданные задачи |

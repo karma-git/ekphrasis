@@ -1,4 +1,4 @@
-# Задачи: Photo Codex для Mac (нативное GUI на Rust)
+# Задачи: Ekphrasis для Mac (нативное GUI на Rust)
 
 Основа: `requirements.md` и `design.md` этого спека. Все команды выполняются из `rust/`.
 
@@ -10,17 +10,17 @@
 ## Этап A. Подготовка общего кода
 
 - [x] 1. Счётчик изменений в `JobRegistry`
-  - Добавить в `crates/pc-core/src/jobs.rs` поле `changes: tokio::sync::watch::Sender<u64>`
-    (зависимость `tokio` с фичей `sync` в `pc-core/Cargo.toml`), метод `subscribe()`.
+  - Добавить в `crates/ek-core/src/jobs.rs` поле `changes: tokio::sync::watch::Sender<u64>`
+    (зависимость `tokio` с фичей `sync` в `ek-core/Cargo.toml`), метод `subscribe()`.
   - `JobCtx` хранит клон отправителя; счётчик растёт в `start`, `JobCtx::log`, при завершении
     задачи, в `set_current`, `delete`.
   - Добавить `JobRegistry::running() -> Vec<String>`.
-  - Тесты в `pc-core`: каждый из пяти случаев увеличивает счётчик; `running()` видит идущую задачу
+  - Тесты в `ek-core`: каждый из пяти случаев увеличивает счётчик; `running()` видит идущую задачу
     и не видит завершённую.
   - _Requirements: 2.7, 2.8, 6.3, 4.6_
 
 - [x] 2. Счётчик изменений в `Styles` и `Batches`
-  - В `crates/pc-styles/src/service.rs` и `batches.rs` такой же `watch::Sender<u64>` и `subscribe()`.
+  - В `crates/ek-styles/src/service.rs` и `batches.rs` такой же `watch::Sender<u64>` и `subscribe()`.
     Счётчик растёт при `Styles::log`, смене статуса стиля, любом изменении элемента пакета.
   - `Batches::running() -> Vec<String>`.
   - Тесты: компиляция стиля на `FakeRunner` поднимает счётчик; пакет из двух фото поднимает его
@@ -28,7 +28,7 @@
   - _Requirements: 10.7, 11.3, 1.4, 2.8_
 
 - [x] 3. `web::serve_until` с остановкой
-  - В `crates/photo-codex/src/web/routes.rs` добавить
+  - В `crates/ekphrasis/src/web/routes.rs` добавить
     `pub async fn serve_until(app: App, port: u16, stop: CancellationToken) -> Result<ServerHandle>`:
     bind `127.0.0.1:port` до возврата, затем `axum::serve(...).with_graceful_shutdown(stop.cancelled())`
     в `tokio::spawn`. `ServerHandle { pub addr: SocketAddr, pub join: JoinHandle<Result<()>> }`.
@@ -38,8 +38,8 @@
     остановки, доходит до `Done` после остановки.
   - _Requirements: 2.1, 2.2, 2.4, 2.5, 2.6, N7_
 
-- [x] 4. Модуль `photo_codex::doctor`
-  - Перенести проверки из `cli/doctor.rs` в `crates/photo-codex/src/doctor.rs`:
+- [x] 4. Модуль `ekphrasis::doctor`
+  - Перенести проверки из `cli/doctor.rs` в `crates/ekphrasis/src/doctor.rs`:
     `pub struct Check { name, ok, required, detail, hint }`, `pub fn checks(app: &App) -> Vec<Check>`.
     Добавить `hint` для каждой проверки (например, `codex` → «Установите Codex CLI и выполните
     `codex login` в терминале»; модели → «Скачаются при первом использовании вкладки „Стереть и фон“»).
@@ -48,14 +48,14 @@
     возвращает `ok=false` для моделей и непустой `hint`.
   - _Requirements: 3.1, 3.2, 12.2_
 
-- [x] 5. Модуль `photo_codex::service`: инструменты и экспорт
-  - Создать `crates/photo-codex/src/service.rs` с `preview_rgba`, `auto_adj`, `smart_crop`,
+- [x] 5. Модуль `ekphrasis::service`: инструменты и экспорт
+  - Создать `crates/ekphrasis/src/service.rs` с `preview_rgba`, `auto_adj`, `smart_crop`,
     `apply_tools`, `export`, `source_size` по сигнатурам из `design.md` §3.3. Тела перенести из
     `web/tools.rs`; обработчики веба вызывают `service`.
   - CLI-команды `tools apply|auto|smartcrop` и `export` вызывают `service`, если сейчас повторяют
     те же шаги.
   - Тесты: на фикстуре из `rust/tests/fixtures` `service::apply_tools` даёт файл, побайтно равный
-    результату `POST /p/{pid}/tools/apply` и `photo-codex tools apply` с теми же `ops`;
+    результату `POST /p/{pid}/tools/apply` и `ekphrasis tools apply` с теми же `ops`;
     `service::export` равен ответу `GET /p/{pid}/export/{n}`; `preview_rgba` не длиннее 1600 px.
   - _Requirements: 7.5, 7.6, 7.3, 7.8, 7.9, 8.1, 8.4, 12.2_
 
@@ -72,21 +72,21 @@
 
 ## Этап B. Каркас приложения
 
-- [x] 7. Крейт `photo-codex-mac` и пустое окно
-  - Создать `crates/photo-codex-mac` (бинарник `photo-codex-mac`) с зависимостями из `design.md` §4.
+- [x] 7. Крейт `ekphrasis-mac` и пустое окно
+  - Создать `crates/ekphrasis-mac` (бинарник `ekphrasis-mac`) с зависимостями из `design.md` §4.
     Взять iced 0.14 с фичами `wgpu, image, canvas, tokio, advanced`; если такой версии нет или она
     не собирается, взять последнюю выпущенную и записать номер в `design.md` §2.
-  - `main.rs`: логирование `tracing` в `~/Library/Logs/Photo Codex/app.log` (ротация по дням),
+  - `main.rs`: логирование `tracing` в `~/Library/Logs/Ekphrasis/app.log` (ротация по дням),
     `iced::application` с окном 1280×800, минимум 1000×680, `exit_on_close_request: false`.
   - `theme.rs`: светлая и тёмная палитры и стили кнопок из `design.md` §7; тема по `dark_light::detect()`
     при старте и на фокусе окна.
-  - Проверка: `cargo build -p photo-codex-mac`; юнит-тест `theme` возвращает разные палитры для
+  - Проверка: `cargo build -p ekphrasis-mac`; юнит-тест `theme` возвращает разные палитры для
     светлой и тёмной темы; общий набор проверок.
   - _Requirements: 1.1, N4, N10_
 
 - [x] 8. Настройки, окружение, один экземпляр
   - `settings.rs`: `Settings { root: Option<PathBuf>, port: u16 = 8765, autostart_server: bool = true }`,
-    загрузка и запись `~/Library/Application Support/Photo Codex/settings.json`; битый файл →
+    загрузка и запись `~/Library/Application Support/Ekphrasis/settings.json`; битый файл →
     значения по умолчанию и запись в лог.
   - `env.rs`: `fix_path()` по `design.md` §3.4.
   - `instance.rs`: unix-сокет по `design.md` §4.2; второй запуск шлёт `activate` и выходит с 0.
@@ -98,8 +98,8 @@
 - [x] 9. Корень и встроенные ресурсы
   - `bootstrap.rs`: `include_dir!` для `templates/`, `static/`, `presets.yaml` из корня репозитория;
     `prepare(root)` создаёт `data/`, `styles/` и пишет только отсутствующие ресурсы.
-  - Лок `data/.photo-codex-gui.lock`; если занят — `Warning::OtherWindow`.
-  - Экран `Pick`: «Выберите папку Photo Codex» и кнопка, открывающая `rfd` выбор папки; выбор
+  - Лок `data/.ekphrasis-gui.lock`; если занят — `Warning::OtherWindow`.
+  - Экран `Pick`: «Выберите папку Ekphrasis» и кнопка, открывающая `rfd` выбор папки; выбор
     сохраняется в настройки, затем создаётся `App::new(root)` и открывается галерея.
   - Тесты: `prepare` на пустом каталоге создаёт все файлы; на каталоге с изменённым `presets.yaml`
     его не трогает; второй лок даёт `OtherWindow`.
@@ -110,7 +110,7 @@
     Автостарт при запуске, если `autostart_server`.
   - Строка состояния внизу окна: точка цвета, «работает на :PORT» / «остановлен» / «ошибка: …»,
     кнопки «Остановить сервер», «Запустить сервер», «Открыть в браузере» (`open http://127.0.0.1:PORT`).
-  - Занятый порт: проба `GET /` и баннер из `design.md` §4.3, если там Photo Codex.
+  - Занятый порт: проба `GET /` и баннер из `design.md` §4.3, если там Ekphrasis.
   - Тесты: `ServerCtl` на порту 0 → `Running`; стоп → `Stopped`; занятый порт → `Failed` с текстом
     «Порт N занят»; приложение продолжает работу без сервера.
   - _Requirements: 2.1–2.6, 12.3, N7_
@@ -139,7 +139,7 @@
 ## Этап C. Галерея и фото
 
 - [x] 13. Кэш картинок
-  - `cache.rs`: миниатюры 320 px JPEG q85 в `~/Library/Caches/Photo Codex/thumbs/<pid>/<file>-<mtime>.jpg`,
+  - `cache.rs`: миниатюры 320 px JPEG q85 в `~/Library/Caches/Ekphrasis/thumbs/<pid>/<file>-<mtime>.jpg`,
     пул потоков `available_parallelism() - 1`, приоритет видимых, LRU 2000 `image::Handle`;
     превью экрана фото (длинная сторона = ширина окна × 2, ≤ 4096), LRU 8; полный размер, 1 штука.
   - Тесты: повторный запрос берёт файл из кэша (без декодирования исходника); смена `mtime`
@@ -194,7 +194,7 @@
   - Предпросмотр: один расчёт за раз, считается только последнее значение, результат через
     `Handle::from_rgba`.
   - Тесты: 10 изменений ползунка во время расчёта дают ровно 2 расчёта (текущий и последний);
-    «Авто» ставит значения, равные `photo-codex tools auto`; «Применить» создаёт версию с пометкой
+    «Авто» ставит значения, равные `ekphrasis tools auto`; «Применить» создаёт версию с пометкой
     «Ручная правка: …»; тест `#[ignore]`: предпросмотр 1600 px ≤ 100 мс в `--release`.
   - _Requirements: 7.4–7.9, N1_
 
@@ -202,12 +202,12 @@
   - `screens/photo/crop.rs`: canvas-рамка с 8 ручками, перемещение, пропорции (свободно, как в
     оригинале, 1:1, 4:5, 3:2, 2:3, 16:9, 9:16), поворот 90°, отражения, выравнивание ±45°;
     ограничение рамки — перенос формул границ из `static/tools.js` поверх
-    `pc_imaging::geometry::inscribed_rect`.
+    `ek_imaging::geometry::inscribed_rect`.
   - «✨ Умный кроп» → `service::smart_crop` для выбранной пропорции.
   - Состояние рамки переводится в `Ops.crop` в координатах исходника, как это делает `tools.js`.
   - Тесты: таблица случаев (угол, размер, пропорция) — рамка всегда внутри вписанного прямоугольника
     и совпадает с результатом формул `tools.js` до 1 px; `Ops` из рамки дают тот же файл, что
-    `photo-codex tools apply` с теми же числами.
+    `ekphrasis tools apply` с теми же числами.
   - _Requirements: 7.1–7.3, 7.8, 7.9_
 
 - [x] 19. Экспорт
@@ -279,14 +279,14 @@
   - _Requirements: 1.4, 2.5, 3.1–3.3_
 
 - [x] 26. Упаковка `.app`
-  - `crates/photo-codex-mac/assets/icon.png` (1024×1024), `assets/Info.plist` по `design.md` §9.
+  - `crates/ekphrasis-mac/assets/icon.png` (1024×1024), `assets/Info.plist` по `design.md` §9.
   - `rust/scripts/bundle-mac.sh`: сборка `--release --target aarch64-apple-darwin`, сборка `.app`,
     `.icns` через `sips` + `iconutil`, `codesign --force --deep -s -`, проверка `otool -L`
     (нет `libonnxruntime`).
   - Раздел «Приложение для Mac» в `README.md`: сборка, первый запуск (правый клик → «Открыть»),
     где лежат настройки, кэш и лог.
   - Проверка: скрипт завершается с 0; `plutil -lint` для `Info.plist`; `codesign --verify` для `.app`;
-    `open "target/bundle/Photo Codex.app"` запускает окно.
+    `open "target/bundle/Ekphrasis.app"` запускает окно.
   - _Requirements: 1.1, N10_
 
   Проверено 2026-11-17: сборка пакета завершилась с 0; `plutil -lint` и
@@ -296,7 +296,7 @@
 
 - [ ] 27. Итоговая приёмка
   - Прогнать `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-    `cargo test --workspace` и тесты скорости `cargo test --release -p photo-codex-mac -- --ignored`.
+    `cargo test --workspace` и тесты скорости `cargo test --release -p ekphrasis-mac -- --ignored`.
   - Ручной чек-лист на собранном `.app` из Finder, с открытым параллельно браузером
     `http://127.0.0.1:8765`: первый запуск и выбор папки; импорт перетаскиванием; Codex-правка с
     живым логом и остановкой; занятость фото видна в браузере и в окне; инструменты с кропом и

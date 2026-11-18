@@ -1,22 +1,22 @@
-# Design: Photo Codex на Rust с CLI и MCP
+# Design: Ekphrasis на Rust с CLI и MCP
 
 Основано на утверждённом `requirements.md`. Решения: язык Rust, Python остаётся только для кода,
 который пишет Codex, веб переносится целиком.
 
 ## 1. Структура
 
-Cargo workspace в `rust/` рядом с Python-кодом. Один бинарник `photo-codex`.
+Cargo workspace в `rust/` рядом с Python-кодом. Один бинарник `ekphrasis`.
 
 ```
 rust/
   Cargo.toml                 # workspace, edition 2021, общие версии зависимостей
   crates/
-    pc-core/                 # хранилище, версии, блокировки, задачи, пресеты
-    pc-imaging/              # ручные инструменты, цвет, LUT, экспорт (замена tools.py, color.py)
-    pc-masks/                # ONNX-модели: люди, объект, LaMa (замена masks.py)
-    pc-codex/                # запуск Codex CLI, промпты, style.py (замена codex_runner.py)
-    pc-styles/               # стили, компиляция, пакеты, QA (замена styles.py)
-    photo-codex/             # бинарник: serve | CLI | mcp
+    ek-core/                 # хранилище, версии, блокировки, задачи, пресеты
+    ek-imaging/              # ручные инструменты, цвет, LUT, экспорт (замена tools.py, color.py)
+    ek-masks/                # ONNX-модели: люди, объект, LaMa (замена masks.py)
+    ek-codex/                # запуск Codex CLI, промпты, style.py (замена codex_runner.py)
+    ek-styles/               # стили, компиляция, пакеты, QA (замена styles.py)
+    ekphrasis/             # бинарник: serve | CLI | mcp
       src/main.rs            # clap
       src/web/               # axum-маршруты (замена app.py и роутеров)
       src/cli/               # команды R3
@@ -27,8 +27,8 @@ rust/
 Зависимости вниз по стрелкам, циклов нет:
 
 ```
-photo-codex -> pc-styles -> pc-codex -> pc-core
-            -> pc-masks  -> pc-imaging -> pc-core
+ekphrasis -> ek-styles -> ek-codex -> ek-core
+            -> ek-masks  -> ek-imaging -> ek-core
 ```
 
 | Python | Rust | Библиотека |
@@ -45,9 +45,9 @@ photo-codex -> pc-styles -> pc-codex -> pc-core
 | — CLI | clap | `clap` derive |
 | — MCP | rmcp | `rmcp` (официальный Rust SDK), transport stdio |
 
-## 2. pc-core: хранилище и совместимость (R1)
+## 2. ek-core: хранилище и совместимость (R1)
 
-Пути: корень проекта задаётся `--root` или `PHOTO_CODEX_ROOT`, по умолчанию текущий каталог.
+Пути: корень проекта задаётся `--root` или `EKPHRASIS_ROOT`, по умолчанию текущий каталог.
 Внутри те же `data/`, `styles/`, `models/`, `presets.yaml`, `templates/`, `static/`.
 
 `meta.json` описан структурами serde. Неизвестные поля сохраняются, чтобы Python-версия их не потеряла:
@@ -96,7 +96,7 @@ Python держит блокировки только в памяти. В Rust �
 
 Отчёты загрузки: `UploadReports` с TTL 30 мин и лимитом 100, вытеснение старых.
 
-## 3. pc-imaging: ручные инструменты и цвет (R2.2, R2.7)
+## 3. ek-imaging: ручные инструменты и цвет (R2.2, R2.7)
 
 Тот же формат `ops` (JSON из браузера), тот же разбор и те же пределы `ADJ_RANGES`:
 `parse_ops` → `Ops { rotate, flip_h, flip_v, crop: Option<Crop>, max_side, adj: BTreeMap<String, f32> }`.
@@ -116,7 +116,7 @@ Python держит блокировки только в памяти. В Rust �
 Паритет R2.7 проверяет тест: Python-скрипт `rust/tests/fixtures/make_golden.py` один раз готовит эталоны
 для 12 наборов `ops`. Rust сравнивает среднюю разницу пикселей, порог 1/255. Эталоны лежат в git, Python в CI не нужен.
 
-## 4. pc-masks: локальные модели (R2.3)
+## 4. ek-masks: локальные модели (R2.3)
 
 - Те же 4 модели и ссылки. Скачивание в `models/<file>.part`, затем `rename`. Прогресс идёт в лог задачи.
 - Сессии `ort` создаются лениво, по одной на модель, в `OnceLock`. Прогрев — тот же `warm()` при открытии вкладки.
@@ -127,7 +127,7 @@ Python держит блокировки только в памяти. В Rust �
 - `codex_fill`: фрагмент + копия с пурпурной маской → Codex → вклейка маски с мягким краем.
 - `remove_background`: transparent | color | blur, как сейчас.
 
-## 5. pc-codex: Codex CLI (R2, R3, R4)
+## 5. ek-codex: Codex CLI (R2, R3, R4)
 
 Тексты промптов (`EDIT_TEMPLATE`, `STYLE_APPLY_TEMPLATE`, `JUDGE_TEMPLATE`, `COMPILE_TEMPLATE`) копируются без изменений в `prompts.rs`.
 
@@ -143,18 +143,18 @@ CLI так обрабатывает Ctrl+C (R3.4).
 
 Codex пишет Pillow-код и `style.py`, поэтому ему нужен Python с Pillow и numpy. Поиск по порядку:
 
-1. `PHOTO_CODEX_PYTHON`;
+1. `EKPHRASIS_PYTHON`;
 2. `<root>/.venv/bin/python` (Windows: `.venv\Scripts\python.exe`);
 3. `python3` в `PATH`.
 
 При старте выполняется `python -I -c "import PIL, numpy"`. Если не вышло:
-- в лог и в `photo-codex doctor` идёт предупреждение;
+- в лог и в `ekphrasis doctor` идёт предупреждение;
 - промпт правки говорит Codex использовать только генерацию картинок;
 - компиляция стиля сразу выбирает режим `generative`, режим `script` недоступен.
 
 `run_style_script` запускает `python -I style.py SRC OUT` с таймаутом 120 с, как сейчас.
 
-## 6. pc-styles: стили и пакеты (R2.4)
+## 6. ek-styles: стили и пакеты (R2.4)
 
 Перенос `styles.py`: `compile_worker`, `edit_chain`, `style_settings` (по умолчанию harmonize true / 0.6, qa true / 7 / 2),
 `_generative_with_qa` (попытки `v<N>_a<k>.png`, лучшая по оценке), `apply_item` (script | lut | generative), `start_batch`.
@@ -177,7 +177,7 @@ axum на `127.0.0.1:8765`. Привязка к другому адресу от
 ## 8. CLI (R3)
 
 ```
-photo-codex [--root DIR] [--json] <команда>
+ekphrasis [--root DIR] [--json] <команда>
   serve [--port 8765]
   mcp
   doctor                                 # codex, python+Pillow, модели, права на data/
@@ -222,7 +222,7 @@ photo-codex [--root DIR] [--json] <команда>
 - Любая ошибка — `CallToolResult` с `is_error: true` и текстом. Паники ловятся `catch_unwind`.
 - Удаления нет (R4.5).
 
-Регистрация в Claude Code: `claude mcp add photo-codex -- photo-codex --root /path mcp`.
+Регистрация в Claude Code: `claude mcp add ekphrasis -- ekphrasis --root /path mcp`.
 
 ## 10. Ошибки и логи
 
@@ -237,18 +237,18 @@ photo-codex [--root DIR] [--json] <команда>
 - Сеть запрещена: скачивание моделей в тестах возвращает ошибку.
 - Переносятся сценарии `tests/test_history.py`, `test_jobs.py`, `test_uploads.py`, `test_compatibility.py`.
 - Совместимость: фикстуры `meta.json` и стилей из Python читаются, изменяются, сохраняются; Python-тест `tests/test_rust_compat.py`
-  читает каталог, записанный Rust. Он запускается, только если есть собранный `rust/target/debug/photo-codex`.
+  читает каталог, записанный Rust. Он запускается, только если есть собранный `rust/target/debug/ekphrasis`.
 - Отдельно: эталоны пикселей (§3), рендер шаблонов (§7), коды выхода CLI, вызов каждого MCP-инструмента через in-process клиент `rmcp`.
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
 
 ## 12. Порядок переноса
 
-1. pc-core + CLI `photos` — сразу видно совместимость данных.
-2. pc-imaging + `tools`/`export`.
-3. pc-codex + `edit`.
+1. ek-core + CLI `photos` — сразу видно совместимость данных.
+2. ek-imaging + `tools`/`export`.
+3. ek-codex + `edit`.
 4. Веб: галерея, фото, загрузка, инструменты, статус.
-5. pc-masks + вкладка «Стереть и фон».
-6. pc-styles + стили и пакеты.
+5. ek-masks + вкладка «Стереть и фон».
+6. ek-styles + стили и пакеты.
 7. MCP.
 8. Паритет-тесты, README.
 
