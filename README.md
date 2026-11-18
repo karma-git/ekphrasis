@@ -1,6 +1,9 @@
-# Photo Codex
+# Ekphrasis
 
 Прототип фоторедактора на Rust: нативное приложение для Mac, CLI и MCP-сервер над одним ядром.
+
+Название — от греческого *ἔκφρασις*: словесное описание произведения искусства. Здесь так и работает:
+вы описываете правку словами, а Codex делает из описания картинку. До ноября 2026 проект назывался Photo Codex.
 Правки делает **Codex CLI, залогиненный через подписку ChatGPT**. API-ключ не нужен.
 
 ## Как это работает
@@ -13,7 +16,7 @@
    - встроенный `image_generation` для генеративных правок (фон, объекты, стиль);
    - рецепт из операций (те же, что у стилей, плюс `crop` и `straighten`) для точных правок
      (кроп, горизонт, цвет, экспозиция): Codex пишет `_recipe.json` и рендерит его командой
-     `photo-codex style-render`. Кода Codex не пишет, Python не нужен.
+     `ekphrasis style-render`. Кода Codex не пишет, Python не нужен.
 4. Результат сохраняется как `v<N+1>.png`. Если агент забыл скопировать файл,
    берётся последний файл из `~/.codex/generated_images/<thread_id>/`.
 5. Окно показывает лог событий из JSONL-стрима Codex; когда правка готова, новая версия
@@ -37,7 +40,7 @@
 ## Ручные инструменты (без Codex)
 
 На экране фото есть вкладка «Инструменты». Всё работает локально
-(крейт `pc-imaging`) и не тратит подписку. Результат сохраняется новой версией в дереве с пометкой «Ручная правка: …».
+(крейт `ek-imaging`) и не тратит подписку. Результат сохраняется новой версией в дереве с пометкой «Ручная правка: …».
 Это описание попадает в стиль, если потом нажать «Сохранить как стиль».
 
 - **Кадр.** Рамка кропа:
@@ -118,7 +121,7 @@
     вместе с эталонной парой «до/после» и описанием стиля, чтобы серия выглядела одинаково.
   - Режим можно переключить вручную. Стиль можно перекомпилировать.
 - **Пакет.** Можно выбрать фото в галерее или на экране стиля либо сразу добавить новые.
-  Одновременно идут не больше 2 запусков Codex (`codex_slots` в `pc-styles/src/service.rs`).
+  Одновременно идут не больше 2 запусков Codex (`codex_slots` в `ek-styles/src/service.rs`).
   Каждый результат сохраняется как новая версия фото с пометкой «Стиль «…»».
   Галочка «от оригинала» применяет стиль к v0, а не к текущей версии.
 
@@ -135,7 +138,7 @@
          {"op": "grain", "amount": 0.05}]}
 ```
 
-Операции выполняются по порядку (`pc-imaging/src/recipe.rs`); значения обрезаются до допустимых
+Операции выполняются по порядку (`ek-imaging/src/recipe.rs`); значения обрезаются до допустимых
 диапазонов, а неизвестная операция или поле считаются ошибкой, и стиль уходит в генеративный режим.
 
 | Операция | Параметры |
@@ -157,7 +160,7 @@
 | `straighten` | только для разовых правок: `degrees` −45..45 по часовой, пустые углы обрезаются |
 
 При компиляции Codex проверяет рецепт сам: в промпте ему дают команду
-`photo-codex style-render style.json <эталон до> style_test.png --compare <эталон после>`, которая
+`ekphrasis style-render style.json <эталон до> style_test.png --compare <эталон после>`, которая
 печатает размер и среднее отличие от эталона. Эту же скрытую команду можно запустить вручную.
 
 **Старые стили со `style.py`.** Больше не исполняются: режим «скрипт» для них недоступен,
@@ -190,39 +193,39 @@
 
 ## CLI и MCP
 
-Без окна всё доступно через один файл `photo-codex`: CLI и MCP-сервер.
+Без окна всё доступно через один файл `ekphrasis`: CLI и MCP-сервер.
 Приложение для Mac описано ниже.
 
 ```bash
 codex login                                # один раз, через ChatGPT
 cd rust
-cargo build --release                      # файл: rust/target/release/photo-codex
-./target/release/photo-codex --root .. doctor
+cargo build --release                      # файл: rust/target/release/ekphrasis
+./target/release/ekphrasis --root .. doctor
 ```
 
-`--root` (или `PHOTO_CODEX_ROOT`) — корень проекта. `doctor` проверяет `codex`,
+`--root` (или `EKPHRASIS_ROOT`) — корень проекта. `doctor` проверяет `codex`,
 модели и запись в `data/`. Python не нужен.
 
 **CLI.** `--json` даёт машинный вывод. Коды выхода: 0 успех, 1 ошибка, 2 неверные
 аргументы, 3 фото занято, 130 Ctrl+C (Codex останавливается, версия не создаётся).
 
 ```bash
-photo-codex photos list | import <файлы…> | show <id> | delete <id>
-photo-codex edit <id> "сделай теплее" [--from N] [--model M]
-photo-codex tools apply <id> --ops '<json>' [--from N]
-photo-codex tools auto <id>
-photo-codex tools smartcrop <id> --aspect 4:5
-photo-codex erase <id> --mask mask.png [--engine lama|codex]
-photo-codex background <id> --mode transparent|color|blur
-photo-codex export <id> [--version N] --format jpeg|webp|png [--quality Q] [--max-side PX] -o out.jpg
-photo-codex styles create --name "Тёплый" (--from-photo <id> | --text steps.txt)
-photo-codex styles list | show <style> | compile <style> | apply <style> <id…> [--from-original]
+ekphrasis photos list | import <файлы…> | show <id> | delete <id>
+ekphrasis edit <id> "сделай теплее" [--from N] [--model M]
+ekphrasis tools apply <id> --ops '<json>' [--from N]
+ekphrasis tools auto <id>
+ekphrasis tools smartcrop <id> --aspect 4:5
+ekphrasis erase <id> --mask mask.png [--engine lama|codex]
+ekphrasis background <id> --mode transparent|color|blur
+ekphrasis export <id> [--version N] --format jpeg|webp|png [--quality Q] [--max-side PX] -o out.jpg
+ekphrasis styles create --name "Тёплый" (--from-photo <id> | --text steps.txt)
+ekphrasis styles list | show <style> | compile <style> | apply <style> <id…> [--from-original]
 ```
 
-**MCP.** `photo-codex mcp` работает по stdio. Регистрация в Claude Code:
+**MCP.** `ekphrasis mcp` работает по stdio. Регистрация в Claude Code:
 
 ```bash
-claude mcp add photo-codex -- /полный/путь/rust/target/release/photo-codex --root /полный/путь/photo-codex mcp
+claude mcp add ekphrasis -- /полный/путь/rust/target/release/ekphrasis --root /полный/путь/ekphrasis mcp
 ```
 
 Для Claude Desktop — та же команда и аргументы в `mcpServers`. Инструменты:
@@ -240,7 +243,7 @@ Codex, внешние обращения и загрузка моделей в �
 
 ```bash
 cd rust
-export KIROCREW_SCRATCH=/tmp/photo-codex-tests
+export KIROCREW_SCRATCH=/tmp/ekphrasis-tests
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
@@ -255,28 +258,32 @@ cargo test
 bash rust/scripts/bundle-mac.sh
 ```
 
-Результат: `rust/target/bundle/Photo Codex.app`. ONNX Runtime встроен в бинарник; файлы моделей
+Результат: `rust/target/bundle/Ekphrasis.app`. ONNX Runtime встроен в бинарник; файлы моделей
 скачиваются при первом использовании. Перенесите пакет в «Программы». При первом запуске
 используйте правый клик → «Открыть»: пакет имеет локальную подпись, без нотарификации Apple.
 
-Выберите папку Photo Codex или новую пустую папку. Codex CLI и
+Выберите папку с фото (`data/`, `styles/`, `models/`) или новую пустую папку.
+При первом запуске после переименования настройки, кэш и логи из каталогов `Photo Codex`
+переносятся в `Ekphrasis`, поэтому выбранная папка сохраняется. Переменные окружения
+теперь начинаются с `EKPHRASIS_` (например `EKPHRASIS_ROOT`), а MCP-сервер нужно
+перерегистрировать с новым путём к бинарнику `ekphrasis`. Codex CLI и
 вход в него нужны для Codex-правок и компиляции стилей. Статус зависимостей виден
 в «Настройки → Окружение».
 
 Файлы приложения:
 
-- настройки: `~/Library/Application Support/Photo Codex/settings.json`;
-- кэш: `~/Library/Caches/Photo Codex/`;
-- логи по дням: `~/Library/Logs/Photo Codex/app.log.*`;
-- фото, версии, стили и модели: выбранная папка Photo Codex.
+- настройки: `~/Library/Application Support/Ekphrasis/settings.json`;
+- кэш: `~/Library/Caches/Ekphrasis/`;
+- логи по дням: `~/Library/Logs/Ekphrasis/app.log.*`;
+- фото, версии, стили и модели: выбранная папка Ekphrasis.
 
-Для изолированной проверки можно задать `PHOTO_CODEX_GUI_PROFILE`: настройки,
+Для изолированной проверки можно задать `EKPHRASIS_GUI_PROFILE`: настройки,
 кэш и логи будут в подкаталогах `support/`, `cache/`, `logs/` этого профиля.
 Это позволяет проверить собранный пакет без изменения личных настроек.
 
-Для проверки внешнего вида: `PHOTO_CODEX_GUI_SHOTS=<папка>` проходит по главным экранам
+Для проверки внешнего вида: `EKPHRASIS_GUI_SHOTS=<папка>` проходит по главным экранам
 (галерея, фото, стили, стиль, настройки), сохраняет снимок окна каждого как PNG и закрывает
-приложение. Разрешение на запись экрана не нужно. `PHOTO_CODEX_GUI_THEME=light|dark` задаёт тему
+приложение. Разрешение на запись экрана не нужно. `EKPHRASIS_GUI_THEME=light|dark` задаёт тему
 вместо системной.
 
 ### Новое в Mac-приложении

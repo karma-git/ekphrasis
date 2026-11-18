@@ -1204,6 +1204,140 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "ek-codex"
+version = "0.1.0"
+dependencies = [
+ "ek-core",
+ "image",
+ "libc",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ek-core"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "image",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "ek-imaging"
+version = "0.1.0"
+dependencies = [
+ "ek-core",
+ "image",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "webp",
+]
+
+[[package]]
+name = "ek-masks"
+version = "0.1.0"
+dependencies = [
+ "ek-codex",
+ "ek-core",
+ "ek-imaging",
+ "fs2",
+ "image",
+ "ort",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "ureq",
+]
+
+[[package]]
+name = "ek-styles"
+version = "0.1.0"
+dependencies = [
+ "ek-codex",
+ "ek-core",
+ "ek-imaging",
+ "fs2",
+ "image",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ekphrasis"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assert_cmd",
+ "clap",
+ "ek-codex",
+ "ek-core",
+ "ek-imaging",
+ "ek-masks",
+ "ek-styles",
+ "image",
+ "libc",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "which",
+]
+
+[[package]]
+name = "ekphrasis-mac"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "core-foundation 0.9.4",
+ "core-graphics",
+ "dark-light",
+ "directories",
+ "ek-codex",
+ "ek-core",
+ "ek-imaging",
+ "ek-masks",
+ "ek-styles",
+ "ekphrasis",
+ "foreign-types 0.5.0",
+ "fs2",
+ "iced",
+ "iced_runtime",
+ "image",
+ "lru 0.19.0",
+ "muda",
+ "notify",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "which",
+]
+
+[[package]]
 name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3741,78 +3875,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
-name = "pc-codex"
-version = "0.1.0"
-dependencies = [
- "image",
- "libc",
- "pc-core",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "pc-core"
-version = "0.1.0"
-dependencies = [
- "fs2",
- "image",
- "serde",
- "serde_json",
- "serde_yaml",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "pc-imaging"
-version = "0.1.0"
-dependencies = [
- "image",
- "pc-core",
- "serde",
- "serde_json",
- "tempfile",
- "webp",
-]
-
-[[package]]
-name = "pc-masks"
-version = "0.1.0"
-dependencies = [
- "fs2",
- "image",
- "ort",
- "pc-codex",
- "pc-core",
- "pc-imaging",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "ureq",
-]
-
-[[package]]
-name = "pc-styles"
-version = "0.1.0"
-dependencies = [
- "fs2",
- "image",
- "pc-codex",
- "pc-core",
- "pc-imaging",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "pem-rfc7468"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3826,68 +3888,6 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
-
-[[package]]
-name = "photo-codex"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "assert_cmd",
- "clap",
- "image",
- "libc",
- "pc-codex",
- "pc-core",
- "pc-imaging",
- "pc-masks",
- "pc-styles",
- "rmcp",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "which",
-]
-
-[[package]]
-name = "photo-codex-mac"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "block2 0.6.2",
- "core-foundation 0.9.4",
- "core-graphics",
- "dark-light",
- "directories",
- "foreign-types 0.5.0",
- "fs2",
- "iced",
- "iced_runtime",
- "image",
- "lru 0.19.0",
- "muda",
- "notify",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "pc-codex",
- "pc-core",
- "pc-imaging",
- "pc-masks",
- "pc-styles",
- "photo-codex",
- "rfd",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "which",
-]
 
 [[package]]
 name = "pin-project"

@@ -8,11 +8,11 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-pc-core = { path = "crates/pc-core" }
-pc-imaging = { path = "crates/pc-imaging" }
-pc-masks = { path = "crates/pc-masks" }
-pc-codex = { path = "crates/pc-codex" }
-pc-styles = { path = "crates/pc-styles" }
+ek-core = { path = "crates/ek-core" }
+ek-imaging = { path = "crates/ek-imaging" }
+ek-masks = { path = "crates/ek-masks" }
+ek-codex = { path = "crates/ek-codex" }
+ek-styles = { path = "crates/ek-styles" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

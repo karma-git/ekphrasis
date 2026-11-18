@@ -1,13 +1,13 @@
-# Требования: переписать Photo Codex на Rust, добавить CLI и MCP
+# Требования: переписать Ekphrasis на Rust, добавить CLI и MCP
 
 ## Цель
 
-Переписать Photo Codex (сейчас ~2 700 строк Python: FastAPI, Pillow, numpy, onnxruntime) на Rust.
-Получить один исполняемый файл `photo-codex` с тремя входами:
+Переписать Ekphrasis (сейчас ~2 700 строк Python: FastAPI, Pillow, numpy, onnxruntime) на Rust.
+Получить один исполняемый файл `ekphrasis` с тремя входами:
 
-- `photo-codex serve` — тот же веб-интерфейс, что сейчас;
-- `photo-codex <команда>` — CLI для правок и стилей из терминала;
-- `photo-codex mcp` — MCP-сервер (stdio), чтобы агенты (Claude, Kiro, Codex) редактировали фото.
+- `ekphrasis serve` — тот же веб-интерфейс, что сейчас;
+- `ekphrasis <команда>` — CLI для правок и стилей из терминала;
+- `ekphrasis mcp` — MCP-сервер (stdio), чтобы агенты (Claude, Kiro, Codex) редактировали фото.
 
 Практическая польза небольшая и честно записана здесь, чтобы не ждать лишнего:
 
@@ -62,7 +62,7 @@
 
 ## R4. MCP-сервер
 
-1. `photo-codex mcp` работает по stdio и регистрируется в Claude Desktop / Claude Code одной строкой.
+1. `ekphrasis mcp` работает по stdio и регистрируется в Claude Desktop / Claude Code одной строкой.
 2. Инструменты повторяют CLI: `list_photos`, `import_photo`, `show_photo`, `edit_photo`, `apply_tools`, `auto_adjust`, `smart_crop`, `erase`, `remove_background`, `export_photo`, `list_styles`, `apply_style`.
 3. Долгие правки (Codex) не держат вызов минутами: `edit_photo` и `apply_style` сразу возвращают `job_id`, а `job_status` отдаёт лог и итог.
 4. Ошибки возвращаются как результат с текстом ошибки, сервер не падает.
