@@ -10,7 +10,6 @@ use pc_core::{Error, Result};
 use pc_styles::service::Settings;
 use serde::Deserialize;
 use serde_json::json;
-use tokio_util::sync::CancellationToken;
 
 pub fn routes() -> Router<WebState> {
     Router::new()
@@ -25,6 +24,8 @@ pub fn routes() -> Router<WebState> {
         .route("/styles/{sid}/bake-lut", post(bake))
         .route("/styles/{sid}/lut", get(lut))
         .route("/styles/{sid}/delete", post(delete))
+        .route("/styles/{sid}/duplicate", post(duplicate))
+        .route("/styles/{sid}/edit", post(edit))
         .route("/styles/{sid}/img/{name}", get(image))
         .route("/apply", post(apply))
         .route("/batches/{bid}", get(batch))
@@ -34,17 +35,7 @@ fn redirect(sid: &str) -> Response {
     Redirect::to(&format!("/styles/{sid}")).into_response()
 }
 fn compile(state: &WebState, sid: &str) -> Result<()> {
-    let mut style = state.app.root.load_style(sid)?;
-    style.status = "compiling".into();
-    state.app.root.save_style(&style)?;
-    let service = state.app.styles.clone();
-    let sid = sid.to_owned();
-    tokio::spawn(async move {
-        if let Err(e) = service.compile(&sid, CancellationToken::new()).await {
-            eprintln!("style {sid}: {e}");
-        }
-    });
-    Ok(())
+    crate::service::start_compile(&state.app, sid)
 }
 async fn index(State(state): State<WebState>) -> WebResult<Response> {
     state.html(
@@ -75,6 +66,18 @@ async fn from_photo(
     compile(&state, &style.id)?;
     Ok(redirect(&style.id))
 }
+async fn duplicate(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
+    let style = state.app.styles.duplicate(&sid, "")?;
+    Ok(redirect(&style.id))
+}
+async fn edit(
+    State(state): State<WebState>,
+    Path(sid): Path<String>,
+    TextForm(form): TextForm<New>,
+) -> WebResult<Response> {
+    crate::service::edit_style(&state.app, &sid, &form.name, &form.prompt)?;
+    Ok(redirect(&sid))
+}
 async fn show(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
     let style = state.app.root.load_style(&sid)?;
     let dir = state.app.root.style_dir(&sid)?;
@@ -89,7 +92,7 @@ async fn show(State(state): State<WebState>, Path(sid): Path<String>) -> WebResu
             Ok(p)
         })
         .collect::<Result<Vec<_>>>()?;
-    state.html("style.html",json!({"style":style,"script":std::fs::read_to_string(dir.join("style.json")).ok(),"has_test":dir.join("style_test.png").is_file(),"has_lut":dir.join("style.cube").is_file(),"settings":Settings::from_style(&style),"log":state.app.styles.log_lines(&sid),"photos":photos}))
+    state.html("style.html",json!({"style":style,"script":std::fs::read_to_string(dir.join("style.json")).ok(),"has_test":dir.join("style_test.png").is_file(),"has_lut":dir.join("style.cube").is_file(),"settings":Settings::from_style(&style),"can_fork":true,"log":state.app.styles.log_lines(&sid),"photos":photos}))
 }
 async fn status(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
     let style = state.app.root.load_style(&sid)?;
@@ -147,11 +150,12 @@ async fn settings(
     Path(sid): Path<String>,
     TextForm(form): TextForm<Config>,
 ) -> WebResult<Response> {
-    state.app.styles.set_settings(
+    crate::service::set_style_settings(
+        &state.app,
         &sid,
         Settings {
             harmonize: form.harmonize.as_deref() == Some("1"),
-            harmonize_strength: (form.harmonize_strength * 100.0).round_ties_even() / 100.0,
+            harmonize_strength: form.harmonize_strength,
             qa: form.qa.as_deref() == Some("1"),
             qa_threshold: form.qa_threshold,
             qa_attempts: form.qa_attempts,
@@ -160,29 +164,13 @@ async fn settings(
     Ok(redirect(&sid))
 }
 async fn bake(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
-    let _guard = state.app.styles.lock(&sid)?;
-    let mut style = state.app.root.load_style(&sid)?;
-    let info = state.app.styles.bake_lut(&style)?;
-    style.extra.insert("lut".into(), info);
-    state.app.root.save_style(&style)?;
+    crate::service::bake_lut(&state.app, &sid).await?;
     Ok(redirect(&sid))
 }
 async fn lut(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
     let style = state.app.root.load_style(&sid)?;
     let bytes = tokio::fs::read(state.app.root.style_dir(&sid)?.join("style.cube")).await?;
-    let name = style
-        .name
-        .chars()
-        .filter(|c| c.is_alphanumeric() || " -_".contains(*c))
-        .collect::<String>();
-    let filename = format!(
-        "{}.cube",
-        if name.trim().is_empty() {
-            sid.as_str()
-        } else {
-            name.trim()
-        }
-    );
+    let filename = crate::service::lut_filename(&style);
     let disposition = format!(
         "attachment; filename*=UTF-8''{}",
         percent_encoding::utf8_percent_encode(&filename, percent_encoding::NON_ALPHANUMERIC)
@@ -197,8 +185,7 @@ async fn lut(State(state): State<WebState>, Path(sid): Path<String>) -> WebResul
         .into_response())
 }
 async fn delete(State(state): State<WebState>, Path(sid): Path<String>) -> WebResult<Response> {
-    let _guard = state.app.styles.lock(&sid)?;
-    std::fs::remove_dir_all(state.app.root.style_dir(&sid)?)?;
+    crate::service::delete_style(&state.app, &sid)?;
     Ok(Redirect::to("/styles").into_response())
 }
 async fn image(
@@ -279,39 +266,22 @@ async fn apply(State(state): State<WebState>, request: Request) -> WebResult<Res
         .find(|(k, _)| k == "style_id")
         .map(|(_, v)| v.as_str())
         .unwrap_or("");
-    let style = state.app.root.load_style(sid)?;
-    if style.status != "ready" {
-        return Err(Error::BadInput("Стиль ещё не готов".into()).into());
-    }
-    let mut pids: Vec<String> = fields
+    let pids: Vec<String> = fields
         .iter()
         .filter(|(k, _)| k == "photo_ids")
         .map(|(_, v)| v.clone())
         .collect();
-    let root = state.app.root.clone();
-    let results = tokio::task::spawn_blocking(move || {
-        root.import_uploads(
-            files
-                .iter()
-                .map(|(name, b)| (name.as_str(), std::io::Cursor::new(b))),
-        )
+    let from_original = fields.iter().any(|(k, v)| k == "from_original" && v == "1");
+    let (app, sid) = (state.app.clone(), sid.to_owned());
+    let files: Vec<(String, Vec<u8>)> = files.into_iter().map(|(n, b)| (n, b.to_vec())).collect();
+    let handle = tokio::runtime::Handle::current();
+    let applied = tokio::task::spawn_blocking(move || {
+        let _rt = handle.enter();
+        crate::service::apply_style(&app, &sid, &pids, &files, from_original)
     })
     .await
     .map_err(|e| Error::Image(e.to_string()))??;
-    pids.extend(results.iter().filter_map(|r| r.photo_id.clone()));
-    let batch = if pids.is_empty() {
-        if results.is_empty() {
-            return Err(Error::BadInput("Не выбрано ни одного фото".into()).into());
-        }
-        None
-    } else {
-        Some(state.app.batches.start(
-            sid,
-            &pids,
-            fields.iter().any(|(k, v)| k == "from_original" && v == "1"),
-        )?)
-    };
-    let bid = batch.map(|b| b.lock().unwrap().id.clone());
+    let (results, bid) = (applied.results, applied.batch_id);
     if !results.is_empty() {
         let id = state.reports.save(UploadReport {
             results,

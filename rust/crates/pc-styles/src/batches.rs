@@ -104,6 +104,25 @@ impl Batches {
         values.truncate(10);
         values
     }
+    /// Receiver that sees the shared style/batch generation counter grow.
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.styles.subscribe()
+    }
+
+    /// Ids of batches that still have unfinished items.
+    pub fn running(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, (b, _))| !b.lock().unwrap().done)
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
     pub fn cancel(&self, id: &str) {
         if let Some((_, cancel)) = self.items.lock().unwrap().get(id) {
             cancel.cancel();
@@ -169,6 +188,7 @@ impl Batches {
                 store.apply_item(batch, i, style, token).await;
             });
         }
+        self.styles.bump();
         Ok(batch)
     }
 
@@ -218,6 +238,7 @@ impl Batches {
                 b.items[index].status = "running".into();
                 b.items[index].base_file = base.file.clone();
             }
+            self.styles.bump();
             let mut extra = Extra::new();
             extra.insert("style".into(), json!(style.id));
             extra.insert("mode".into(), json!(style.kind));
@@ -309,6 +330,8 @@ impl Batches {
             .items
             .iter()
             .all(|i| i.status == "done" || i.status == "error");
+        drop(b);
+        self.styles.bump();
     }
 
     async fn generate(
@@ -349,6 +372,7 @@ impl Batches {
             }
             let pending = PendingOutput::new(path.clone());
             batch.lock().unwrap().items[index].phase = format!("генерация {a}/{attempts_max}");
+            self.styles.bump();
             let ref_lines = if refs.is_some() {
                 "2. REFERENCE BEFORE — an example photo before the style was applied.\n3. REFERENCE AFTER — the same example photo after the style: this is the target look.\n"
             } else {
@@ -390,8 +414,11 @@ impl Batches {
                 images.extend([before.clone(), after.clone()]);
             }
             let sink = Arc::clone(batch);
-            let log: Log =
-                Arc::new(move |line| sink.lock().unwrap().items[index].log.push(line.into()));
+            let changes = self.styles.changes.clone();
+            let log: Log = Arc::new(move |line| {
+                sink.lock().unwrap().items[index].log.push(line.into());
+                pc_core::jobs::bump(&changes);
+            });
             let result = self
                 .styles
                 .run_codex(
@@ -428,6 +455,7 @@ impl Batches {
             if settings.harmonize && settings.harmonize_strength > 0.0 {
                 if let Some((_, reference)) = &refs {
                     batch.lock().unwrap().items[index].phase = "гармонизация цвета".into();
+                    self.styles.bump();
                     let im = image::open(&path).map_err(|e| Error::Image(e.to_string()))?;
                     let reference =
                         image::open(reference).map_err(|e| Error::Image(e.to_string()))?;
@@ -446,6 +474,7 @@ impl Batches {
             }
             if settings.qa {
                 batch.lock().unwrap().items[index].phase = format!("проверка {a}/{attempts_max}");
+                self.styles.bump();
                 let ref_lines = if refs.is_some() {
                     "3. REFERENCE BEFORE — an example photo before the style.\n4. REFERENCE AFTER — the example after the style: the target look.\n"
                 } else {
@@ -481,6 +510,7 @@ impl Batches {
             attempts.push(attempt);
             outputs.push(pending);
             batch.lock().unwrap().items[index].attempts = attempts.clone();
+            self.styles.bump();
             if accepted {
                 break;
             }
@@ -497,6 +527,7 @@ impl Batches {
             .cloned()
             .ok_or(Error::Codex(last_error))?;
         batch.lock().unwrap().items[index].score = best.score;
+        self.styles.bump();
         let mut reply = best.reply.clone();
         if let Some(score) = best.score {
             reply.push_str(&format!(" · QA {score}/10"));

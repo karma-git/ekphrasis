@@ -1,5 +1,6 @@
 use super::form::TextForm;
 use super::routes::{WebResult, WebState};
+use crate::service;
 use axum::extract::{Multipart, Path, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -7,7 +8,7 @@ use axum::{Json, Router};
 use base64::Engine;
 use pc_core::jobs::JobRef;
 use pc_core::Error;
-use pc_masks::operations::{self, BackgroundSpec, EraseSpec};
+use pc_masks::operations::{BackgroundSpec, EraseSpec};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -37,23 +38,28 @@ async fn people(
     Path(pid): Path<String>,
     TextForm(form): TextForm<Version>,
 ) -> WebResult<Response> {
-    let result=tokio::task::spawn_blocking(move || {
-        let meta=state.app.root.load_meta(&pid)?;
-        let base=pc_core::store::version(&meta,form.n)?;
-        let im=pc_imaging::preview::preview_base(&state.app.root.photo_dir(&pid)?.join(&base.file))?;
-        let (labels,people)=pc_masks::segment::people_instances(state.app.segmenter.as_ref(),&im,None)?;
-        let mut buffer=std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageLuma8(labels).write_to(&mut buffer,image::ImageFormat::Png).map_err(|e|Error::Image(e.to_string()))?;
-        Ok::<_,Error>(json!({"labels":format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(buffer.into_inner())),"people":people,"size":[im.width(),im.height()]}))
-    }).await.map_err(|e|Error::Image(e.to_string()))??;
+    let result = tokio::task::spawn_blocking(move || {
+        let found = service::people(&state.app, &pid, form.n)?;
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageLuma8(found.labels)
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .map_err(|e| Error::Image(e.to_string()))?;
+        Ok::<_, Error>(json!({
+            "labels": format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(buffer.into_inner())
+            ),
+            "people": found.people,
+            "size": [found.size.0, found.size.1],
+        }))
+    })
+    .await
+    .map_err(|e| Error::Image(e.to_string()))??;
     Ok(Json(result).into_response())
 }
 
 fn job_response(state: &WebState, pid: &str, job: JobRef) -> WebResult<Response> {
-    let snapshot = job.lock().unwrap().clone();
-    if snapshot.message == pc_core::error::BUSY_MESSAGE {
-        return Err(Error::Busy.into());
-    }
+    let snapshot = service::refuse_busy(job)?.lock().unwrap().clone();
     state.html(
         "_status.html",
         json!({"meta":state.app.root.load_meta(pid)?,"job":snapshot}),
@@ -103,7 +109,7 @@ async fn erase(
         .ok_or_else(|| Error::BadInput("n is required".into()))?
         .parse::<u32>()
         .map_err(|_| Error::BadInput("bad n".into()))?;
-    let size = operations::source_size(&state.app.jobs, &pid, Some(n))?;
+    let size = service::source_size(&state.app, &pid, n)?;
     let mask = pc_masks::editing::read_mask(
         &mask.ok_or_else(|| Error::BadInput("mask is required".into()))?,
         size,
@@ -124,13 +130,7 @@ async fn erase(
             .map_err(|_| Error::BadInput("bad people count".into()))?
             .unwrap_or(0),
     };
-    let job = operations::start_erase(
-        &state.app.jobs,
-        state.app.segmenter.clone(),
-        state.app.runner.clone(),
-        &pid,
-        spec,
-    )?;
+    let job = service::start_erase(&state.app, &pid, spec)?;
     job_response(&state, &pid, job)
 }
 
@@ -158,9 +158,8 @@ async fn background(
     Path(pid): Path<String>,
     TextForm(form): TextForm<Background>,
 ) -> WebResult<Response> {
-    let job = operations::start_background(
-        &state.app.jobs,
-        state.app.segmenter.clone(),
+    let job = service::start_background(
+        &state.app,
         &pid,
         BackgroundSpec {
             base: Some(form.n),

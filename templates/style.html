@@ -9,6 +9,9 @@
       {% if style.status != 'compiling' %}
       <form method="post" action="/styles/{{ style.id }}/recompile"><button title="Заново попросить Codex построить пайплайн">Перекомпилировать</button></form>
       {% endif %}
+      {% if can_fork and style.status != 'compiling' %}
+      <form method="post" action="/styles/{{ style.id }}/duplicate"><button title="Копия со скриптом и LUT; её можно менять, оригинал не трогается">Дублировать</button></form>
+      {% endif %}
       <form method="post" action="/styles/{{ style.id }}/delete" onsubmit="return confirm('Удалить стиль?')"><button class="danger">Удалить</button></form>
     </div>
 
@@ -26,6 +29,17 @@
 
     <h3>Шаги</h3>
     <ol class="steps">{% for s in style.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+    {% if can_fork and style.status != 'compiling' %}
+    <details><summary>Изменить имя и шаги</summary>
+      <form method="post" action="/styles/{{ style.id }}/edit" class="prompt">
+        <input name="name" value="{{ style.name }}" placeholder="Название">
+        <textarea name="prompt" rows="6" placeholder="По одному шагу на строку">{{ style.steps | join('\n') }}</textarea>
+        <p class="muted small">Изменённые шаги заново компилируются через Codex.</p>
+        <button class="primary">Сохранить</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if can_fork and style.forked_from %}<p class="muted small">Копия стиля <a href="/styles/{{ style.forked_from.id }}">{{ style.forked_from.name }}</a></p>{% endif %}
     {% if style.source %}<p class="muted small">Из фото <a href="/p/{{ style.source.photo }}">{{ style.source.photo_name }}</a>, версия v{{ style.source.version }}</p>{% endif %}
 
     {% if style.status == 'ready' %}

@@ -63,6 +63,8 @@ pub struct Styles {
     pub codex_slots: Arc<tokio::sync::Semaphore>,
     pub local_slots: Arc<tokio::sync::Semaphore>,
     pub photo_locks: Arc<pc_core::locks::PhotoLocks>,
+    /// Generation counter for styles and batches: grows on log lines, saves and batch progress.
+    pub changes: tokio::sync::watch::Sender<u64>,
 }
 impl Styles {
     pub fn new(root: Root, runner: Arc<dyn CodexRunner>) -> Arc<Self> {
@@ -78,6 +80,7 @@ impl Styles {
                     .min(2),
             )),
             photo_locks: pc_core::locks::PhotoLocks::new(),
+            changes: tokio::sync::watch::channel(0).0,
         })
     }
     pub fn log(&self, sid: &str, line: &str) {
@@ -87,6 +90,22 @@ impl Styles {
             .entry(sid.into())
             .or_default()
             .push(line.into());
+        self.bump();
+    }
+
+    /// Receiver that sees the generation counter grow on every style or batch change.
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    pub fn bump(&self) {
+        pc_core::jobs::bump(&self.changes);
+    }
+
+    fn save(&self, style: &StyleMeta) -> Result<()> {
+        self.root.save_style(style)?;
+        self.bump();
+        Ok(())
     }
 
     pub async fn run_codex(
@@ -122,15 +141,7 @@ impl Styles {
     }
 
     pub fn create_text(&self, name: &str, text: &str) -> Result<StyleMeta> {
-        let steps: Vec<_> = text
-            .lines()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if steps.is_empty() {
-            return Err(Error::BadInput("empty prompt".into()));
-        }
+        let steps = parse_steps(text)?;
         let mut style = self.blank(name, steps);
         style.sample = Some("sample.png".into());
         let dir = self.root.styles().join(&style.id);
@@ -139,7 +150,7 @@ impl Styles {
             sample()
                 .save(dir.join("sample.png"))
                 .map_err(|e| Error::Image(e.to_string()))?;
-            self.root.save_style(&style)?;
+            self.save(&style)?;
             Ok(style)
         })();
         if result.is_err() {
@@ -177,13 +188,73 @@ impl Styles {
             let pdir = self.root.photo_dir(pid)?;
             std::fs::copy(pdir.join(&before.file), dir.join(before_name))?;
             std::fs::copy(pdir.join(&after.file), dir.join("ref_after.png"))?;
-            self.root.save_style(&style)?;
+            self.save(&style)?;
             Ok(style)
         })();
         if result.is_err() {
             let _ = std::fs::remove_dir_all(dir);
         }
         result
+    }
+
+    /// Copy style `sid` under a new id. Script, LUT and references come along, so the copy works at once.
+    /// An empty `name` gives "<original> (копия)".
+    pub fn duplicate(&self, sid: &str, name: &str) -> Result<StyleMeta> {
+        let _guard = self.read_lock(sid)?;
+        let source = self.root.load_style(sid)?;
+        if source.status == "compiling" {
+            return Err(Error::Busy);
+        }
+        let mut style = source.clone();
+        style.id = new_id();
+        style.name = if name.trim().is_empty() {
+            format!("{} (копия)", source.name)
+        } else {
+            name.trim().into()
+        };
+        style.created = now();
+        style.extra.insert(
+            "forked_from".into(),
+            json!({"id":source.id,"name":source.name}),
+        );
+        let from = self.root.style_dir(sid)?;
+        let dir = self.root.styles().join(&style.id);
+        std::fs::create_dir(&dir)?;
+        let result = (|| {
+            for entry in std::fs::read_dir(&from)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file() && entry.file_name() != ".lock" {
+                    std::fs::copy(entry.path(), dir.join(entry.file_name()))?;
+                }
+            }
+            self.save(&style)?;
+            Ok(style)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        result
+    }
+
+    /// Rename style `sid` and replace its steps (one per line).
+    /// Returns `true` when the steps changed: the style then needs a recompile.
+    pub fn edit(&self, sid: &str, name: &str, text: &str) -> Result<(StyleMeta, bool)> {
+        let steps = parse_steps(text)?;
+        let _guard = self.lock(sid)?;
+        let mut style = self.root.load_style(sid)?;
+        if style.status == "compiling" {
+            return Err(Error::Busy);
+        }
+        if !name.trim().is_empty() {
+            style.name = name.trim().into();
+        }
+        let changed = style.steps != steps;
+        if changed {
+            style.steps = steps;
+            style.extra.insert("steps_edited".into(), json!(true));
+        }
+        self.save(&style)?;
+        Ok((style, changed))
     }
 
     fn blank(&self, name: &str, steps: Vec<String>) -> StyleMeta {
@@ -227,7 +298,7 @@ impl Styles {
             _ => return Err(Error::BadInput("style mode is unavailable".into())),
         }
         style.kind = Some(kind.into());
-        self.root.save_style(&style)?;
+        self.save(&style)?;
         Ok(style)
     }
     pub fn set_settings(&self, sid: &str, settings: Settings) -> Result<StyleMeta> {
@@ -236,7 +307,7 @@ impl Styles {
         style
             .extra
             .insert("settings".into(), json!(settings.normalized()));
-        self.root.save_style(&style)?;
+        self.save(&style)?;
         Ok(style)
     }
 
@@ -281,7 +352,7 @@ impl Styles {
         let _guard = self.lock(sid)?;
         let mut style = self.root.load_style(sid)?;
         style.status = "compiling".into();
-        self.root.save_style(&style)?;
+        self.save(&style)?;
         self.logs.lock().unwrap().insert(sid.into(), Vec::new());
         let dir = self.root.style_dir(sid)?;
         let result = async {
@@ -305,7 +376,7 @@ impl Styles {
             "compile_log".into(),
             json!(&logs[logs.len().saturating_sub(60)..]),
         );
-        self.root.save_style(&style)?;
+        self.save(&style)?;
         result.map(|_| style)
     }
 
@@ -322,7 +393,11 @@ impl Styles {
         let mut images = Vec::new();
         let ref_block = if let (Some(before), Some(after)) = (&style.ref_before, &style.ref_after) {
             images.extend([dir.join(before), dir.join(after)]);
-            format!("\nReference pair (attached, in this order): `{before}` = photo BEFORE the style, `{after}` = the same photo AFTER all the edits above. This is the target look.\n")
+            if style.extra.get("steps_edited").and_then(Value::as_bool) == Some(true) {
+                format!("\nReference pair (attached, in this order): `{before}` = photo BEFORE the style, `{after}` = the same photo AFTER an earlier version of the steps. The steps above were edited since: follow the steps where they differ from the reference, and use the reference for everything else.\n")
+            } else {
+                format!("\nReference pair (attached, in this order): `{before}` = photo BEFORE the style, `{after}` = the same photo AFTER all the edits above. This is the target look.\n")
+            }
         } else if let Some(sample) = &style.sample {
             images.push(dir.join(sample));
             format!("\nA sample photo `{sample}` is attached; use it for testing.\n")
@@ -593,6 +668,20 @@ impl Drop for StyleGuard {
     fn drop(&mut self) {
         let _ = FileExt::unlock(&self.0);
     }
+}
+
+/// One step per non-empty line.
+fn parse_steps(text: &str) -> Result<Vec<String>> {
+    let steps: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if steps.is_empty() {
+        return Err(Error::BadInput("empty prompt".into()));
+    }
+    Ok(steps)
 }
 
 fn sample() -> DynamicImage {

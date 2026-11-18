@@ -658,3 +658,133 @@ async fn style_pages_creation_settings_and_three_photo_batch() {
         StatusCode::NOT_FOUND
     );
 }
+
+async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).await.unwrap();
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_until_binds_now_stops_on_token_and_jobs_survive() {
+    let (t, state) = setup();
+    let app = state.app.clone();
+    let stop = CancellationToken::new();
+    let handle = photo_codex::web::serve_until(app.clone(), 0, stop.clone())
+        .await
+        .unwrap();
+    assert_ne!(handle.addr.port(), 0);
+    assert!(handle.addr.ip().is_loopback());
+    let page = http_get(handle.addr, "/").await;
+    assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+
+    let busy =
+        photo_codex::web::serve_until(app.clone(), handle.addr.port(), CancellationToken::new())
+            .await;
+    assert!(
+        busy.is_err(),
+        "second bind on a busy port must fail at once"
+    );
+
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let dir = t.path().join("data").join(PID);
+    let job = app
+        .jobs
+        .start(
+            PID,
+            "долго",
+            "t",
+            None,
+            Box::new(move |_, _, _, out| {
+                release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                std::fs::write(dir.join(out), b"x")?;
+                Ok(("ok".into(), Default::default()))
+            }),
+        )
+        .unwrap();
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(3), handle.join)
+        .await
+        .expect("server did not stop in 3 s")
+        .unwrap()
+        .unwrap();
+    release_tx.send(()).unwrap();
+    let done =
+        tokio::task::spawn_blocking(move || pc_core::jobs::wait(&job, Duration::from_secs(5)))
+            .await
+            .unwrap();
+    assert_eq!(
+        done.status,
+        pc_core::jobs::JobStatus::Done,
+        "{:?}",
+        done.log
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn style_can_be_duplicated_and_the_copy_edited() {
+    let (_t, state) = setup();
+    let response = call(&state, "POST", "/styles/new", "name=Warm&prompt=warm").await;
+    let sid = response.headers()["location"]
+        .to_str()
+        .unwrap()
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let ready = |id: String| {
+        let state = state.clone();
+        async move {
+            for _ in 0..200 {
+                if state.app.root.load_style(&id).unwrap().status != "compiling" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    };
+    ready(sid.clone()).await;
+    let response = call(&state, "POST", &format!("/styles/{sid}/duplicate"), "").await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let copy = response.headers()["location"]
+        .to_str()
+        .unwrap()
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_ne!(copy, sid);
+    let page = call(&state, "GET", &format!("/styles/{copy}"), Body::empty()).await;
+    let html = String::from_utf8(
+        to_bytes(page.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("Warm (копия)"));
+    assert!(html.contains(&format!("/styles/{copy}/edit")));
+    assert!(html.contains(&format!("href=\"/styles/{sid}\"")));
+    let response = call(
+        &state,
+        "POST",
+        &format!("/styles/{copy}/edit"),
+        "name=Cold&prompt=cold%0Agrain",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    ready(copy.clone()).await;
+    let edited = state.app.root.load_style(&copy).unwrap();
+    assert_eq!(edited.name, "Cold");
+    assert_eq!(edited.steps, ["cold", "grain"]);
+    assert_ne!(edited.status, "compiling");
+    assert_eq!(state.app.root.load_style(&sid).unwrap().steps, ["warm"]);
+}
