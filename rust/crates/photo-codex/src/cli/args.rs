@@ -17,10 +17,10 @@ pub mod exit {
 #[command(
     name = "photo-codex",
     version,
-    about = "Photo Codex: web UI, CLI and MCP server"
+    about = "Photo Codex: CLI and MCP server"
 )]
 pub struct Cli {
-    /// Project root with data/, styles/, models/, templates/, static/ and presets.yaml.
+    /// Project root with data/, styles/, models/ and presets.yaml.
     #[arg(long, global = true, env = "PHOTO_CODEX_ROOT")]
     pub root: Option<PathBuf>,
     /// Print machine-readable JSON instead of text.
@@ -32,13 +32,6 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Run the web UI on 127.0.0.1.
-    Serve {
-        #[arg(long, default_value_t = 8765)]
-        port: u16,
-        #[arg(long, default_value = "127.0.0.1")]
-        host: String,
-    },
     /// Run the MCP server over stdio.
     Mcp,
     /// Check codex, models and write access to data/.

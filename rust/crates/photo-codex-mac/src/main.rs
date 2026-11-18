@@ -1,4 +1,4 @@
-//! Photo Codex for macOS: native iced window plus the built-in web server in one process.
+//! Photo Codex for macOS: native iced window over the shared Rust core.
 
 mod app;
 mod bootstrap;
@@ -15,7 +15,6 @@ mod logging;
 mod menu;
 mod native_preview;
 mod screens;
-mod server;
 mod settings;
 mod shots;
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Application state, routing, server control, banners, modals, quit (design §4–§5).
+//! Application state, routing, banners, modals, quit (design §4–§5).
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -24,7 +24,6 @@ use crate::screens::photo::{self, PhotoScreen, Tab};
 use crate::screens::settings::{self as settings_screen, SettingsScreen};
 use crate::screens::style::{self, StyleScreen};
 use crate::screens::styles::{self, StylesScreen};
-use crate::server::{self, ServerCtl, ServerStatus};
 use crate::settings::{self, Settings};
 use crate::theme::{self, BannerKind, Mode};
 
@@ -83,11 +82,6 @@ pub enum Message {
     Modifiers(Modifiers),
     Window(window::Event),
     CloseRequested,
-    Server(ServerStatus),
-    ServerStart,
-    ServerStop,
-    ServerOpen,
-    ServerProbe(u16, bool),
     Banner(BannerKind, String),
     Dismiss(u64),
     Tick,
@@ -153,7 +147,6 @@ pub struct State {
     modal: Option<Modal>,
     banners: Vec<Banner>,
     next_banner: u64,
-    server: ServerCtl,
     modifiers: Modifiers,
     drops: Vec<PathBuf>,
     quit_when_idle: bool,
@@ -183,12 +176,6 @@ pub async fn boot_root(root: PathBuf) -> Res<Booted> {
         })
     })
     .await
-}
-
-/// Finish stopping the old listener before a new root can autostart its server.
-async fn stop_then_boot(server: ServerCtl, root: PathBuf) -> Res<Booted> {
-    server.stop().await;
-    boot_root(root).await
 }
 
 /// Native "open images" dialog; empty when cancelled.
@@ -274,7 +261,6 @@ impl State {
             modal: None,
             banners: vec![],
             next_banner: 0,
-            server: ServerCtl::default(),
             modifiers: Modifiers::empty(),
             drops: vec![],
             quit_when_idle: false,
@@ -320,19 +306,6 @@ impl State {
         }
     }
 
-    fn start_server(&self) -> Task<Message> {
-        let Some(ctx) = &self.ctx else {
-            return Task::none();
-        };
-        let (ctl, app, port) = (self.server.clone(), ctx.app.clone(), self.settings.port);
-        Task::perform(async move { ctl.start(app, port).await }, Message::Server)
-    }
-
-    fn stop_server(&self) -> Task<Message> {
-        let ctl = self.server.clone();
-        Task::perform(async move { ctl.stop().await }, Message::Server)
-    }
-
     fn navigate(&mut self, route: Route) -> Task<Message> {
         let Some(ctx) = self.ctx.clone() else {
             return Task::none();
@@ -360,7 +333,7 @@ impl State {
                 (Screen::Batch(s), t)
             }
             Route::Settings => {
-                let (s, t) = SettingsScreen::new(&ctx, &self.settings);
+                let (s, t) = SettingsScreen::new(&ctx);
                 (Screen::Settings(s), t)
             }
         };
@@ -396,8 +369,7 @@ impl State {
     }
 
     fn exit(&self) -> Task<Message> {
-        let ctl = self.server.clone();
-        Task::perform(async move { ctl.stop().await }, |_| Message::Exit)
+        Task::done(Message::Exit)
     }
 
     fn cancel_all(ctx: &Ctx) {
@@ -429,10 +401,9 @@ impl State {
         self.save_settings();
         self.screen = Screen::Loading;
         self.modal = None;
-        let server = self.server.clone();
         self.ctx = None;
         self._lock = Arc::new(None);
-        Task::perform(stop_then_boot(server, root), Message::Booted)
+        Task::perform(boot_root(root), Message::Booted)
     }
 
     fn import(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
@@ -475,11 +446,7 @@ impl State {
                 if crate::shots::dir().is_some() {
                     return Task::batch([nav, Task::done(Message::ShotNext(0))]);
                 }
-                if self.settings.autostart_server {
-                    Task::batch([nav, self.start_server()])
-                } else {
-                    nav
-                }
+                nav
             }
             Message::Booted(Err(e)) => {
                 self.screen = Screen::Pick;
@@ -654,35 +621,6 @@ impl State {
                 self.import(paths)
             }
             Message::CloseRequested => self.quit(),
-            Message::Server(status) => {
-                let probe = match &status {
-                    ServerStatus::Failed(_) => {
-                        let port = self.settings.port;
-                        Task::perform(server::probe_photo_codex(port), move |yes| {
-                            Message::ServerProbe(port, yes)
-                        })
-                    }
-                    _ => Task::none(),
-                };
-                let _ = status;
-                probe
-            }
-            Message::ServerProbe(port, true) => {
-                self.banner(
-                    BannerKind::Warning,
-                    crate::trf!("На порту {port} уже работает сервер Photo Codex. Не запускайте два сервера на одних данных", "Photo Codex is already running on port {port}. Do not run two servers on the same data"),
-                );
-                Task::none()
-            }
-            Message::ServerProbe(..) => Task::none(),
-            Message::ServerStart => self.start_server(),
-            Message::ServerStop => self.stop_server(),
-            Message::ServerOpen => {
-                if let Some(url) = self.server.status().url() {
-                    server::open_in_browser(&url);
-                }
-                Task::none()
-            }
             Message::Banner(kind, text) => {
                 self.banner(kind, text);
                 Task::none()
@@ -733,11 +671,7 @@ impl State {
                     Choice::Cancel => {
                         Self::cancel_all(&ctx);
                         self.quit_when_idle = true;
-                        let stop = self.server.clone();
-                        Self::wait_stopped(&ctx).then(move |_| {
-                            let stop = stop.clone();
-                            Task::perform(async move { stop.stop().await }, |_| Message::Exit)
-                        })
+                        Self::wait_stopped(&ctx).map(|_| Message::Exit)
                     }
                 }
             }
@@ -784,31 +718,6 @@ impl State {
                 }
                 settings_screen::run_checks(&ctx)
             }
-            S::Port(p) => {
-                s.port = p;
-                Task::none()
-            }
-            S::SavePort => {
-                let Some(port) = settings_screen::parse_port(&s.port) else {
-                    return Task::done(Message::warning(crate::i18n::tr(
-                        "Порт — число от 1024 до 65535",
-                    )));
-                };
-                self.settings.port = port;
-                self.save_settings();
-                if self.server.status().is_running()
-                    || matches!(self.server.status(), ServerStatus::Failed(_))
-                {
-                    self.start_server()
-                } else {
-                    Task::none()
-                }
-            }
-            S::Autostart(v) => {
-                self.settings.autostart_server = v;
-                self.save_settings();
-                Task::none()
-            }
             S::ChangeRoot => Task::perform(pick_folder(), Message::RootChosen),
         }
     }
@@ -832,9 +741,6 @@ impl State {
             },
             Command::Gallery => self.navigate(Route::Gallery),
             Command::Styles => self.navigate(Route::Styles),
-            Command::ServerStart => self.start_server(),
-            Command::ServerStop => self.stop_server(),
-            Command::ServerOpen => Task::done(Message::ServerOpen),
         }
     }
 
@@ -889,7 +795,7 @@ impl State {
             (Screen::Styles(s), Some(ctx)) => s.view(ctx),
             (Screen::Style(s), Some(ctx)) => s.view(ctx),
             (Screen::Batch(b), Some(ctx)) => b.view(ctx),
-            (Screen::Settings(s), Some(ctx)) => s.view(ctx, &self.settings),
+            (Screen::Settings(s), Some(ctx)) => s.view(ctx),
         };
         let mut page = column![self.top_bar()];
         for b in &self.banners {
@@ -956,66 +862,28 @@ impl State {
     }
 
     fn status_bar(&self) -> Element<'_, Message> {
-        let status = self.server.status();
-        let color = match &status {
-            ServerStatus::Running(_) => theme::palette(self.mode).success,
-            ServerStatus::Failed(_) => theme::palette(self.mode).danger,
-            _ => theme::palette(self.mode).warning,
-        };
-        let dot = text("●").size(9).color(color);
-        let mut bar = row![
-            dot,
-            text(status.label()).size(crate::theme::SMALL).style(muted)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        bar = bar.push(space::horizontal());
+        let mut bar = row![].spacing(12).align_y(Alignment::Center);
         if let Some(ctx) = &self.ctx {
-            let jobs = running(ctx);
-            if jobs > 0 {
-                bar = bar.push(
-                    text(crate::trf!("Идут задачи: {jobs}", "Running jobs: {jobs}"))
-                        .size(12.0)
-                        .style(muted),
-                );
-            }
             // The folder name is enough here; the full path lives in Settings.
             let base = ctx.app.root.base();
             let folder = base.file_name().map_or_else(
                 || base.display().to_string(),
                 |n| n.to_string_lossy().into_owned(),
             );
-            bar = bar.push(text(folder).size(crate::theme::SMALL).style(muted));
-        }
-        let small = |label: &'static str, msg: Message| {
-            button(
-                text(label)
-                    .size(crate::theme::SMALL)
-                    .wrapping(iced::widget::text::Wrapping::None),
-            )
-            .padding([3, 10])
-            .style(theme::flat)
-            .on_press(msg)
-        };
-        // Only the actions that apply now, instead of a row of disabled buttons.
-        if status.is_running() {
             bar = bar
-                .push(small(
-                    crate::i18n::tr("Открыть в браузере"),
-                    Message::ServerOpen,
-                ))
-                .push(small(
-                    crate::i18n::tr("Остановить сервер"),
-                    Message::ServerStop,
-                ));
-        } else if self.ctx.is_some() {
-            bar = bar.push(small(
-                crate::i18n::tr("Запустить сервер"),
-                Message::ServerStart,
-            ));
+                .push(text(folder).size(crate::theme::SMALL).style(muted))
+                .push(space::horizontal());
+            let jobs = running(ctx);
+            if jobs > 0 {
+                bar = bar.push(
+                    text(crate::trf!("Идут задачи: {jobs}", "Running jobs: {jobs}"))
+                        .size(crate::theme::SMALL)
+                        .style(muted),
+                );
+            }
         }
-        container(bar.spacing(12))
-            .padding([4, 14])
+        container(bar)
+            .padding([6, 14])
             .width(Length::Fill)
             .style(theme::panel)
             .into()
@@ -1176,7 +1044,6 @@ mod tests {
             modal: None,
             banners: vec![],
             next_banner: 0,
-            server: ServerCtl::default(),
             modifiers: Modifiers::empty(),
             drops: vec![],
             quit_when_idle: false,
@@ -1222,34 +1089,6 @@ mod tests {
             }
         }
         messages
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn settings_port_change_restarts_server_and_saves_port() {
-        let (_root, ctx, _) = fake_ctx_with_codex();
-        let mut state = state_with(ctx.clone());
-        let ServerStatus::Running(old) = state.server.start(ctx.app.clone(), 0).await else {
-            panic!("server must start");
-        };
-        let port = {
-            let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            socket.local_addr().unwrap().port()
-        };
-        state.screen = Screen::Settings(SettingsScreen {
-            checks: None,
-            port: port.to_string(),
-        });
-        let task = state.update(Message::Settings(settings_screen::Msg::SavePort));
-        for message in outputs(task).await {
-            let _ = state.update(message);
-        }
-        assert!(
-            matches!(state.server.status(), ServerStatus::Running(addr) if addr.port() == port)
-        );
-        assert!(server::probe_photo_codex(port).await);
-        assert!(!server::probe_photo_codex(old.port()).await);
-        assert_eq!(Settings::load(&state.settings_dir).port, port);
-        state.server.stop().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1311,26 +1150,6 @@ mod tests {
         assert!(s.pending_root.is_some());
         ctx.app.jobs.cancel(PID);
         pc_core::jobs::wait(&job, Duration::from_secs(5));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn root_boot_releases_the_old_server_port() {
-        let (_t, ctx, _) = fake_ctx_with_codex();
-        let server = ServerCtl::default();
-        let ServerStatus::Running(addr) = server.start(ctx.app.clone(), 0).await else {
-            panic!("server must start");
-        };
-        let next = pc_core::testing::test_root();
-        let booted = stop_then_boot(server.clone(), next.path().to_path_buf())
-            .await
-            .unwrap();
-        assert_eq!(server.status(), ServerStatus::Stopped);
-        assert_eq!(booted.app.root.base(), next.path());
-        assert!(matches!(
-            server.start(booted.app, addr.port()).await,
-            ServerStatus::Running(_)
-        ));
-        server.stop().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

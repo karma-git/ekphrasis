@@ -1,4 +1,4 @@
-//! `photo-codex`: one binary for the web UI, the CLI and the MCP server.
+//! `photo-codex`: one binary for the CLI and the MCP server.
 
 use photo_codex::app;
 mod cli;

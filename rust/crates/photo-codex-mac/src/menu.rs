@@ -14,12 +14,9 @@ pub enum Command {
     Undo,
     Gallery,
     Styles,
-    ServerStart,
-    ServerStop,
-    ServerOpen,
 }
 
-const ITEMS: [(Command, &str); 10] = [
+const ITEMS: [(Command, &str); 7] = [
     (Command::Settings, "settings"),
     (Command::Quit, "quit"),
     (Command::Open, "open"),
@@ -27,9 +24,6 @@ const ITEMS: [(Command, &str); 10] = [
     (Command::Undo, "undo"),
     (Command::Gallery, "gallery"),
     (Command::Styles, "styles"),
-    (Command::ServerStart, "server-start"),
-    (Command::ServerStop, "server-stop"),
-    (Command::ServerOpen, "server-open"),
 ];
 
 pub fn command(id: &str) -> Option<Command> {
@@ -132,29 +126,6 @@ pub fn install() -> Option<Menu> {
         ],
     )
     .ok()?;
-    let server = Submenu::with_items(
-        crate::i18n::tr("Сервер"),
-        true,
-        &[
-            &item(
-                Command::ServerStart,
-                crate::i18n::tr("Запустить сервер"),
-                None,
-            ),
-            &item(
-                Command::ServerStop,
-                crate::i18n::tr("Остановить сервер"),
-                None,
-            ),
-            &PredefinedMenuItem::separator(),
-            &item(
-                Command::ServerOpen,
-                crate::i18n::tr("Открыть в браузере"),
-                None,
-            ),
-        ],
-    )
-    .ok()?;
     let window = Submenu::with_items(
         crate::i18n::tr("Окно"),
         true,
@@ -163,7 +134,7 @@ pub fn install() -> Option<Menu> {
         )))],
     )
     .ok()?;
-    let menu = Menu::with_items(&[&app, &file, &edit, &view, &server, &window]).ok()?;
+    let menu = Menu::with_items(&[&app, &file, &edit, &view, &window]).ok()?;
     menu.init_for_nsapp();
     window.set_as_windows_menu_for_nsapp();
     Some(menu)

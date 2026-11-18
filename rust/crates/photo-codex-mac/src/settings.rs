@@ -1,28 +1,14 @@
-//! `~/Library/Application Support/Photo Codex/settings.json` (requirements R1.2, R2.1).
+//! `~/Library/Application Support/Photo Codex/settings.json` (requirement R1.2).
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_PORT: u16 = 8765;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Folder with `data/`, `styles/`, `models/`; asked on first run.
     pub root: Option<PathBuf>,
-    pub port: u16,
-    pub autostart_server: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            root: None,
-            port: DEFAULT_PORT,
-            autostart_server: true,
-        }
-    }
 }
 
 /// `~/Library/Application Support/Photo Codex`.
@@ -81,11 +67,6 @@ impl Settings {
     }
 }
 
-/// Ports below 1024 need root; 0 means "any" and is not a setting.
-pub fn valid_port(port: u16) -> bool {
-    port >= 1024
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,8 +77,6 @@ mod tests {
         assert_eq!(Settings::load(t.path()), Settings::default());
         let s = Settings {
             root: Some("/tmp/фото".into()),
-            port: 9000,
-            autostart_server: false,
         };
         s.save(t.path()).unwrap();
         assert_eq!(Settings::load(t.path()), s);
@@ -108,15 +87,12 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         std::fs::write(Settings::path(t.path()), b"{not json").unwrap();
         assert_eq!(Settings::load(t.path()), Settings::default());
-        std::fs::write(Settings::path(t.path()), br#"{"port":9001}"#).unwrap();
-        let partial = Settings::load(t.path());
-        assert_eq!((partial.port, partial.autostart_server), (9001, true));
-    }
-
-    #[test]
-    fn ports() {
-        assert!(!valid_port(80));
-        assert!(valid_port(1024));
-        assert!(valid_port(65535));
+        // Settings from older versions with server fields still load.
+        std::fs::write(
+            Settings::path(t.path()),
+            br#"{"root":"/x","port":9001,"autostart_server":true}"#,
+        )
+        .unwrap();
+        assert_eq!(Settings::load(t.path()).root, Some("/x".into()));
     }
 }

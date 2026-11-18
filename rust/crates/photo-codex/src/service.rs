@@ -1,4 +1,4 @@
-//! Operations shared by the web routes, the CLI and the Mac app (design §3.3).
+//! Operations shared by the CLI, MCP and the Mac app (design §3.3).
 //!
 //! Every function is blocking: callers in async code wrap it in `spawn_blocking`.
 
@@ -35,16 +35,6 @@ pub fn preview_image(app: &App, pid: &str, n: u32, adj: &Adj) -> Result<DynamicI
 /// Same as [`preview_image`], as RGBA pixels for the GUI.
 pub fn preview_rgba(app: &App, pid: &str, n: u32, adj: &Adj) -> Result<RgbaImage> {
     Ok(preview_image(app, pid, n, adj)?.to_rgba8())
-}
-
-/// Preview as JPEG bytes (quality 88), the web `/tools/preview` body.
-pub fn preview_jpeg(app: &App, pid: &str, n: u32, adj: &Adj) -> Result<Vec<u8>> {
-    encode::encode(
-        &preview_image(app, pid, n, adj)?,
-        encode::Format::Jpeg,
-        88,
-        None,
-    )
 }
 
 /// Automatic exposure, white balance and contrast for version `n`.
@@ -284,13 +274,13 @@ pub fn delete_style(app: &App, sid: &str) -> Result<()> {
     Ok(())
 }
 
-/// Save generative-style settings; the strength is rounded to 0.01 like the web form.
+/// Save generative-style settings; the strength is rounded to 0.01 to two decimals.
 pub fn set_style_settings(app: &App, sid: &str, mut settings: Settings) -> Result<StyleMeta> {
     settings.harmonize_strength = (settings.harmonize_strength * 100.0).round_ties_even() / 100.0;
     app.styles.set_settings(sid, settings)
 }
 
-/// File name for a downloaded `.cube`, like the web route.
+/// File name for an exported `.cube`.
 pub fn lut_filename(style: &StyleMeta) -> String {
     let name = style
         .name

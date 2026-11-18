@@ -70,7 +70,7 @@ pub fn fix_path() {
         &extra_dirs(&crate::settings::home()),
     );
     tracing::info!("PATH = {}", merged.to_string_lossy());
-    // SAFETY: called from `main` before the GUI, the server and any worker thread start.
+    // SAFETY: called from `main` before the GUI and any worker thread start.
     unsafe { std::env::set_var("PATH", merged) };
 }
 

@@ -1,24 +1,16 @@
-//! `service` gives the same bytes as the web routes and the CLI (requirement R7.9, R8.4).
+//! `service` gives the same bytes as the CLI (requirement R7.9, R8.4).
 
 use assert_cmd::Command;
-use axum::body::{to_bytes, Body};
-use axum::http::Request;
 use pc_core::store::{current_version, Root};
-use pc_core::testing::{copy_dir, fixture_root, TestRoot};
+use pc_core::testing::{fixture_root, TestRoot};
 use pc_imaging::ops::{parse_ops_str, Adj};
 use photo_codex::app::App;
 use photo_codex::service;
-use photo_codex::web::{router, WebState};
-use tower::ServiceExt;
 
 const PID: &str = "a1b2c3d4e5f6";
 const OPS: &str = r#"{"rotate":90,"flipH":true,"crop":{"x":2,"y":1,"w":6,"h":5},"adj":{"contrast":20,"temp":-15}}"#;
 
 fn app(t: &TestRoot) -> App {
-    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for dir in ["templates", "static"] {
-        copy_dir(&repo.join(dir), &t.path().join(dir)).unwrap();
-    }
     App::new(Root::new(t.path())).unwrap()
 }
 
@@ -32,32 +24,9 @@ fn current_bytes(root: &Root) -> Vec<u8> {
     .unwrap()
 }
 
-async fn web(app: &App, method: &str, url: &str, body: String) -> Vec<u8> {
-    let response = router(WebState::new(app.clone()))
-        .oneshot(
-            Request::builder()
-                .method(method)
-                .uri(url)
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(
-        response.status().is_success() || response.status().is_redirection(),
-        "{}",
-        response.status()
-    );
-    to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap()
-        .to_vec()
-}
-
-#[tokio::test]
-async fn apply_tools_matches_web_and_cli() {
-    let (a, b, c) = (fixture_root(), fixture_root(), fixture_root());
+#[test]
+fn apply_tools_matches_cli() {
+    let (a, c) = (fixture_root(), fixture_root());
     let ops = parse_ops_str(OPS).unwrap();
 
     let svc = app(&a);
@@ -68,13 +37,6 @@ async fn apply_tools_matches_web_and_cli() {
         .as_deref()
         .unwrap()
         .starts_with("Ручная правка"));
-
-    let webapp = app(&b);
-    let form = format!(
-        "n=2&ops={}",
-        percent_encoding::utf8_percent_encode(OPS, percent_encoding::NON_ALPHANUMERIC)
-    );
-    web(&webapp, "POST", &format!("/p/{PID}/tools/apply"), form).await;
 
     let out = Command::cargo_bin("photo-codex")
         .unwrap()
@@ -90,30 +52,22 @@ async fn apply_tools_matches_web_and_cli() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let expected = current_bytes(&svc.root);
-    assert_eq!(current_bytes(&webapp.root), expected);
-    assert_eq!(current_bytes(&Root::new(c.path())), expected);
+    assert_eq!(
+        current_bytes(&Root::new(c.path())),
+        current_bytes(&svc.root)
+    );
 }
 
-#[tokio::test]
-async fn export_matches_web_and_keeps_meta() {
+#[test]
+fn export_keeps_meta() {
     let t = fixture_root();
     let app = app(&t);
     let before = std::fs::read(app.root.photo_dir(PID).unwrap().join("meta.json")).unwrap();
-    for (name, format) in ["jpeg", "webp", "png"]
-        .iter()
-        .map(|n| (*n, service::parse_format(n).unwrap()))
-    {
+    for name in ["jpeg", "webp", "png"] {
+        let format = service::parse_format(name).unwrap();
         let out = service::export(&app, PID, 3, format, 78, Some(10)).unwrap();
         assert!(out.filename.ends_with(format.extension()));
-        let body = web(
-            &app,
-            "GET",
-            &format!("/p/{PID}/export/3?fmt={name}&q=78&max_side=10"),
-            String::new(),
-        )
-        .await;
-        assert_eq!(out.bytes, body, "{name}");
+        assert!(!out.bytes.is_empty(), "{name}");
     }
     assert!(service::parse_format("gif").is_err());
     let after = std::fs::read(app.root.photo_dir(PID).unwrap().join("meta.json")).unwrap();
