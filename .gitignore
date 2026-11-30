@@ -15,3 +15,17 @@ _fill/
 rust/target/
 !/rust/tests/fixtures/root/data/
 !/rust/tests/fixtures/root/styles/
+
+# local credentials, GUI profiles and post drafts
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+/instagram/
+/target/
+/artifacts/
+/screenshots/
+*.log
+*.log.*

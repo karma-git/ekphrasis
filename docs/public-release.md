@@ -1,0 +1,88 @@
+# Public release checklist
+
+This source-preparation change does **not** change repository visibility, rewrite
+history, publish a binary, or merge its own pull request.
+
+## Audit snapshot — 2026-11-30
+
+- Repository: `karma-git/ekphrasis`, private, default branch `main`.
+- Base revision: `290f43cd7c2ae1e365f1cf52d5cbeeab483eddc4`.
+- The owner selected MIT for project-authored code and documentation. A root license
+  is included; external weights/dependencies keep their upstream terms.
+- Gitleaks 8.30.1 scanned all reachable refs using `gitleaks git --log-opts=--all`:
+  no findings. The scanner reported 11 non-merge commits and about 1.76 MB scanned.
+  This is a pattern-based scan, not proof that every file is suitable for publication.
+- A source-only working-tree scan also found no secrets. An unrestricted directory
+  scan flagged a private-key marker inside an ignored compiled dependency `.rmeta`
+  file; that build artifact is not part of the source or publication.
+- Runtime photo/style/model directories are ignored. Test fixtures under
+  `rust/tests/fixtures/` intentionally remain tracked.
+- Historical `.kiro/specs/` are explicitly marked as an archive; they remain in the
+  repository and history for traceability.
+- Git history contains author names/email addresses. Making the repo public will
+  expose those along with old implementations and commit messages.
+
+## Before changing visibility
+
+- [ ] Review and merge the preparation PR after its documentation and Mac CI pass.
+- [x] The maintainer confirmed MIT publication permission for current fixture images
+  and app artwork on 2026-11-30; recorded in third-party notices. Review historical
+  assets separately as part of the history check.
+- [ ] Review old commits, branches, tags, PRs, issues, and attachments for private
+  material beyond scanner-detectable secrets. Deleting a file in a new commit does
+  not remove it from history.
+- [ ] Confirm that any discovered credential was revoked, even if later removed.
+- [ ] Enable private vulnerability reporting and available GitHub secret scanning /
+  push protection. Verify access to the security reporting channel.
+- [ ] Review Actions permissions and branch protection for `main`. The proposed CI
+  uses hosted runners, read-only repository permissions, and no project secrets.
+- [ ] Review repository description, topics, issue templates, and the default README.
+- [ ] Have the owner explicitly authorize changing visibility to public.
+
+## Validation
+
+Local checks passed: all 25 Markdown files passed local-target checks,
+`git diff --check`, `cargo fmt --all --check`, Clippy with warnings denied, and the
+full workspace test suite. The HEIC test initially failed inside the filesystem
+sandbox; the full suite passed when rerun outside it using an isolated scratch
+directory. Real-model/performance tests marked ignored were not enabled. Cargo
+reported an upstream future-compatibility warning for `block` 0.1.6.
+
+## Known packaging gap
+
+Tracked in [issue #9](https://github.com/karma-git/ekphrasis/issues/9).
+
+The current bundle script installs only `ekphrasis-mac`, and `renderer()` currently
+accepts only a running executable named `ekphrasis`. The Mac app therefore lacks the
+CLI renderer for recipe-based edits/style compilation. The CLI workflow has a renderer.
+Fix bundling and sibling-binary discovery, then smoke-test them before advertising a
+fully working Mac recipe workflow. This documentation change does not patch that code.
+
+## Before distributing a Mac binary
+
+- [ ] Build on the supported macOS/Apple Silicon target and smoke-test the bundle on
+  a clean machine, including recipe rendering through the bundled/discoverable CLI.
+- [ ] Review dependency and native-runtime license notices for the locked graph;
+  include required license texts in the distributed artifact.
+- [ ] Keep downloaded model weights out of the artifact unless their exact
+  redistribution terms have been checked.
+- [ ] Decide whether to provide Developer ID signing and Apple notarization. A local
+  ad-hoc signature is not notarization.
+- [ ] Publish accurate platform requirements, known limitations, and checksums.
+
+## Re-run the source checks
+
+From the repository root, with Gitleaks installed separately:
+
+```sh
+python3 scripts/check_docs.py
+git diff --check
+gitleaks git --redact --log-opts=--all .
+cd rust
+export KIROCREW_SCRATCH="$(mktemp -d /tmp/ekphrasis-tests.XXXXXX)"
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
+
+See [Contributing](../CONTRIBUTING.md) for test isolation and GUI checks.

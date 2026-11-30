@@ -1,0 +1,66 @@
+# Architecture
+
+Ekphrasis is a Rust workspace under `rust/`. The native app, CLI, and stdio MCP server
+share local services. Older Python and web implementations exist only in Git history.
+
+| Crate | Responsibility |
+| --- | --- |
+| `ek-core` | Library storage, photo metadata, versions, jobs, locks, import, test isolation |
+| `ek-imaging` | Geometry, adjustments, smart crop, recipes, LUTs, export |
+| `ek-masks` | ONNX model downloads/inference, segmentation, masks, inpainting |
+| `ek-codex` | Prompts, cancellable Codex subprocess, JSONL events and generated output |
+| `ek-styles` | Style compilation, application, batch execution |
+| `ekphrasis` | Shared application services, CLI, MCP |
+| `ekphrasis-mac` | iced macOS UI, native integration, settings, previews, Instagram drafts |
+
+## Edit flow
+
+Import creates an original and metadata. An edit selects a version, follows parent
+links to construct only its branch history, and acquires the photo's processing lock.
+Codex is invoked with JSON events, a workspace-write sandbox, the working directory,
+attached images, and a prompt on stdin. For recipes, Rust validates and renders the
+operation list. Generative output is collected from the working directory or the
+Codex generated-image directory. Success appends a version and makes it current.
+Failures do not intentionally commit a new version.
+
+Manual tools use the imaging crate directly. Masked generative fills send a context
+crop and a marked mask, then composite the result into the masked region. Styles
+can run deterministic recipes, a color LUT, or generative edits with reference images.
+Optional harmonization and QA add further processing.
+
+## Library layout
+
+```text
+<library>/
+  presets.yaml
+  data/<photo-id>/
+    meta.json
+    v0.jpg                 # extension depends on import
+    v1.png
+    v2.png
+  styles/<style-id>/
+    style.meta.json
+    style.json
+    ref_before.jpg         # optional; extension can vary
+    ref_after.png          # optional
+    style.cube             # optional
+  models/                  # downloaded ONNX weights
+  instagram/               # Mac post drafts
+```
+
+Metadata records parent version IDs; version numbers alone do not identify a branch.
+Do not hand-edit metadata while an application process is using the library.
+Original imports are preserved as v0 after decoding/orientation normalization, rather
+than guaranteed byte-for-byte copies of the input file.
+
+## Runtime boundaries
+
+Jobs/batches live in memory. Exiting interrupts work; there is no persistent queue or
+built-in network server. Photo locks prevent conflicting operations; do not assume
+independent processes sharing a library form a coordinated multi-user service.
+The current GUI targets macOS/Apple Silicon. Bundling, release signing, and
+notarization are separate from normal Cargo tests.
+
+The `.kiro/specs/` directory contains historical planning documents. They include
+removed Python/HTTP architecture and old product names; they are not current API or
+setup documentation. See [the archive note](../.kiro/README.md).
