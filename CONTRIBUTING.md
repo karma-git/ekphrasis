@@ -51,3 +51,11 @@ license, and retain any required third-party notices.
 
 Internal planning specifications in `.kiro/specs/` are historical. Current contributor
 instructions are in this file; current behavior is described in `docs/` and code.
+
+## User documentation site
+
+The Quartz site publishes only allowlisted user guides. See [site maintenance](site/README.md)
+for the content boundary and GitHub Pages workflow. For site changes, run
+`bash site/build.sh` with Node 22+ in addition to `python3 scripts/check_docs.py`.
+Do not add internal instructions, architecture notes, or release audits to the
+publication allowlist.

@@ -70,6 +70,10 @@ for signing, dependency checks, and troubleshooting.
 
 ## Documentation
 
+The [user documentation site](https://karma-git.github.io/ekphrasis/) covers
+installation and editor features. Repository-only development and agent documents
+are excluded from its build.
+
 | Guide | Contents |
 | --- | --- |
 | [Installation](docs/installation.md) | CLI, Mac bundle, Codex, models, troubleshooting |
