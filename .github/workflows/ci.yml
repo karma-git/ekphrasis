@@ -25,9 +25,6 @@ jobs:
 
   rust:
     runs-on: macos-14
-    defaults:
-      run:
-        working-directory: rust
     env:
       KIROCREW_SCRATCH: ${{ runner.temp }}/ekphrasis-tests
     steps:

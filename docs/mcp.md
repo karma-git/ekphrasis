@@ -37,7 +37,7 @@ its MCP connection after changing paths.
 | `job_status` | Poll status and recent log | `job_id` |
 
 Optional arguments and their schemas are returned by MCP tool discovery and defined
-in [`mcp.rs`](../rust/crates/ekphrasis/src/mcp.rs). Editing tools can select a base
+in [`mcp.rs`](../crates/ekphrasis/src/mcp.rs). Editing tools can select a base
 version with `from`; export uses `version`. Export refuses paths inside the library
 and refuses symlink targets. Existing files require explicit `overwrite: true`.
 

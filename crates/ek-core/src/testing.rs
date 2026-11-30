@@ -44,7 +44,7 @@ pub fn test_root() -> TestRoot {
     TestRoot { dir }
 }
 
-/// Photos in `rust/tests/fixtures/root`, in the original Python-era format (frozen fixtures):
+/// Photos in `tests/fixtures/root`, in the original Python-era format (frozen fixtures):
 /// branches v0→v1→v3 and v0→v2; a manual edit with `ops`; a generative style result with QA attempts.
 pub const FIXTURE_PHOTOS: [&str; 3] = ["a1b2c3d4e5f6", "0f1e2d3c4b5a", "9a8b7c6d5e4f"];
 pub const FIXTURE_STYLE: &str = "5c4b3a2f1e0d";

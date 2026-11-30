@@ -6,10 +6,10 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
-rust_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$rust_dir"
-target_dir="${CARGO_TARGET_DIR:-$rust_dir/target}"
-assets="$rust_dir/crates/ekphrasis-mac/assets"
+workspace_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$workspace_dir"
+target_dir="${CARGO_TARGET_DIR:-$workspace_dir/target}"
+assets="$workspace_dir/crates/ekphrasis-mac/assets"
 bundle="$target_dir/bundle/Ekphrasis.app"
 contents="$bundle/Contents"
 iconset="$target_dir/bundle/AppIcon.iconset"

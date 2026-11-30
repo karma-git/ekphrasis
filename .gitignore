@@ -11,10 +11,9 @@ _fill/
 # local tooling
 .claude/
 
-# rust build output
-rust/target/
-!/rust/tests/fixtures/root/data/
-!/rust/tests/fixtures/root/styles/
+# Shared test fixtures remain tracked despite the runtime directory names.
+!/tests/fixtures/root/data/
+!/tests/fixtures/root/styles/
 
 # local credentials, GUI profiles and post drafts
 .env

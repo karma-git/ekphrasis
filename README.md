@@ -41,7 +41,6 @@ for AI features. Authenticate Codex independently before using those features.
 ```sh
 git clone https://github.com/karma-git/ekphrasis.git
 cd ekphrasis
-cd rust
 cargo build --release --locked -p ekphrasis
 export PATH="$PWD/target/release:$PATH"
 mkdir -p "$HOME/Pictures/Ekphrasis"
@@ -61,8 +60,8 @@ ekphrasis export PHOTO_ID --format jpeg -o "$HOME/Desktop/edited.jpg"
 For the native Mac app, run from the repository root:
 
 ```sh
-bash rust/scripts/bundle-mac.sh
-open rust/target/bundle/Ekphrasis.app
+bash scripts/bundle-mac.sh
+open target/bundle/Ekphrasis.app
 ```
 
 Choose a separate library folder for your photos. See [installation](docs/installation.md)
