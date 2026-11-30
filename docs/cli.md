@@ -26,7 +26,7 @@ ekphrasis export PHOTO_ID --version 1 --format jpeg --quality 92 --max-side 2048
 ```
 
 Masks are full-size grayscale images matching the source dimensions. Check the
-[tool operation parser](../rust/crates/ek-imaging/src/ops.rs) before composing manual
+[tool operation parser](../crates/ek-imaging/src/ops.rs) before composing manual
 `--ops`: it is a different schema from a style recipe's `ops` array.
 
 ```sh

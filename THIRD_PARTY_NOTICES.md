@@ -5,8 +5,8 @@ licenses for dependencies, downloaded model weights, or user-provided images/LUT
 
 ## Rust dependencies
 
-Direct dependencies are declared in `rust/Cargo.toml` and each crate manifest;
-`rust/Cargo.lock` records the resolved graph. Notable components include iced, image,
+Direct dependencies are declared in `Cargo.toml` and each crate manifest;
+`Cargo.lock` records the resolved graph. Notable components include iced, image,
 ONNX Runtime via `ort`, rmcp, Tokio, and macOS integration crates. When distributing
 binaries, collect the license texts/notices for the resolved dependency graph and
 native runtime components. This file is not a complete binary-distribution notice
@@ -27,7 +27,7 @@ Retain any required notices if copying or adapting upstream code in future chang
 ## Downloaded models
 
 Weights are downloaded on demand and are excluded from Git. The source URLs are
-implemented in [`models.rs`](rust/crates/ek-masks/src/models.rs).
+implemented in [`models.rs`](crates/ek-masks/src/models.rs).
 
 | File | Purpose | Upstream |
 | --- | --- | --- |
@@ -43,8 +43,8 @@ its LaMa conversion as Apache-2.0. Models are not bundled in this source release
 
 ## Repository assets
 
-Fixture images in `rust/tests/fixtures/` and app artwork in
-`rust/crates/ekphrasis-mac/assets/` are included under the project's MIT license.
+Fixture images in `tests/fixtures/` and app artwork in
+`crates/ekphrasis-mac/assets/` are included under the project's MIT license.
 The maintainer confirmed permission to publish these assets under MIT on 2026-11-30.
 This confirmation does not extend to user photos, downloaded weights, or future
 third-party sample images.

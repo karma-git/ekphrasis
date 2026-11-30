@@ -3,7 +3,7 @@
 A compiled script style is declarative JSON rendered by Rust, not executable Python.
 Operations run in array order. Invalid/unknown operations and fields are rejected;
 compilation can fall back to generative processing. Values are clamped to supported
-ranges. See [`recipe.rs`](../rust/crates/ek-imaging/src/recipe.rs) for validation.
+ranges. See [`recipe.rs`](../crates/ek-imaging/src/recipe.rs) for validation.
 
 ```json
 {

@@ -16,7 +16,7 @@ history, publish a binary, or merge its own pull request.
   scan flagged a private-key marker inside an ignored compiled dependency `.rmeta`
   file; that build artifact is not part of the source or publication.
 - Runtime photo/style/model directories are ignored. Test fixtures under
-  `rust/tests/fixtures/` intentionally remain tracked.
+  `tests/fixtures/` intentionally remain tracked.
 - Historical `.kiro/specs/` are explicitly marked as an archive; they remain in the
   repository and history for traceability.
 - Git history contains author names/email addresses. Making the repo public will
@@ -78,7 +78,6 @@ From the repository root, with Gitleaks installed separately:
 python3 scripts/check_docs.py
 git diff --check
 gitleaks git --redact --log-opts=--all .
-cd rust
 export KIROCREW_SCRATCH="$(mktemp -d /tmp/ekphrasis-tests.XXXXXX)"
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings

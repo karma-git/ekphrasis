@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Rust stable with Cargo. `rust/rust-toolchain.toml` requests rustfmt and Clippy.
+- Rust stable with Cargo. `rust-toolchain.toml` requests rustfmt and Clippy.
 - macOS 13+ on Apple Silicon for the native app; Xcode Command Line Tools.
 - Codex CLI available on PATH and authenticated for Codex features.
 - Internet access for dependency installation, Codex, and first-use model downloads.
@@ -16,12 +16,11 @@ Other CLI platforms are not covered by the Mac build instructions or Mac CI.
 From the repository root:
 
 ```sh
-cd rust
 cargo build --release --locked -p ekphrasis
 ./target/release/ekphrasis --help
 ```
 
-Add `rust/target/release` to PATH or use the absolute binary path. Set
+Add `target/release` to PATH or use the absolute binary path. Set
 `EKPHRASIS_ROOT` to a library folder outside the checkout. Without `--root` or this
 variable, the CLI uses the current directory. The library is not the source tree.
 
@@ -38,12 +37,12 @@ does not mean every local adjustment is unavailable. Models are downloaded on de
 From the repository root:
 
 ```sh
-bash rust/scripts/bundle-mac.sh
-open rust/target/bundle/Ekphrasis.app
+bash scripts/bundle-mac.sh
+open target/bundle/Ekphrasis.app
 ```
 
 The script builds for `aarch64-apple-darwin`, creates
-`rust/target/bundle/Ekphrasis.app`, and applies an ad-hoc signature. This is not a
+`target/bundle/Ekphrasis.app`, and applies an ad-hoc signature. This is not a
 universal Intel/Apple Silicon build or an Apple-notarized release. You can move the
 bundle to Applications. If macOS blocks your own trusted build, use the system's
 Open/Open Anyway flow; do not disable Gatekeeper globally.

@@ -8,7 +8,7 @@ use std::path::Path;
 use ek_core::store::Root;
 use fs2::FileExt;
 
-static PRESETS: &[u8] = include_bytes!("../../../../presets.yaml");
+static PRESETS: &[u8] = include_bytes!("../../../presets.yaml");
 
 /// Lock held while this app works on a root; a second window on the same root sees it.
 pub const LOCK_FILE: &str = ".ekphrasis-gui.lock";
