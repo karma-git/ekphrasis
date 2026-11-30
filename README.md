@@ -1,310 +1,98 @@
 # Ekphrasis
 
-Прототип фоторедактора на Rust: нативное приложение для Mac, CLI и MCP-сервер над одним ядром.
+A Rust photo editor with a native macOS app, a CLI, and an MCP server.
+Describe an edit in words, refine it with local tools, and keep every result in a
+branching version history.
 
-Название — от греческого *ἔκφρασις*: словесное описание произведения искусства. Здесь так и работает:
-вы описываете правку словами, а Codex делает из описания картинку. До ноября 2026 проект назывался Photo Codex.
-Правки делает **Codex CLI, залогиненный через подписку ChatGPT**. API-ключ не нужен.
+*Ekphrasis* (ἔκφρασις) means a verbal description of a work of art. The project was
+previously called Photo Codex.
 
-## Как это работает
+**Status:** experimental. The Mac app targets Apple Silicon and macOS 13+.
+Build from source; the bundle is locally signed and is not Apple-notarized.
+There is no web UI or built-in HTTP server.
 
-1. Фото загружается в `data/<id>/v0.*`. Ориентация по EXIF нормализуется.
-2. На запрос правки приложение запускает в фоновом потоке:
-   `codex exec --json -s workspace-write -C data/<id> - -i v<N>.*`.
-   Промпт передаётся через stdin, картинка прикрепляется как вход.
-3. Codex сам выбирает инструмент:
-   - встроенный `image_generation` для генеративных правок (фон, объекты, стиль);
-   - рецепт из операций (те же, что у стилей, плюс `crop` и `straighten`) для точных правок
-     (кроп, горизонт, цвет, экспозиция): Codex пишет `_recipe.json` и рендерит его командой
-     `ekphrasis style-render`. Кода Codex не пишет, Python не нужен.
-4. Результат сохраняется как `v<N+1>.png`. Если агент забыл скопировать файл,
-   берётся последний файл из `~/.codex/generated_images/<thread_id>/`.
-5. Окно показывает лог событий из JSONL-стрима Codex; когда правка готова, новая версия
-   появляется сама. CLI печатает тот же лог, MCP отдаёт его через `job_status`.
+## What it does
 
-Версии образуют дерево: можно открыть любую, нажать «Продолжить от vN»
-и редактировать уже её.
+- **Natural-language editing:** runs your installed Codex CLI with a prompt and
+  selected images. Precise edits can use Rust-rendered recipes; generative edits
+  can change backgrounds, objects, and style.
+- **Local tools:** crop, rotate, straighten, resize, exposure and color adjustments,
+  automatic adjustments, and smart crop.
+- **Masks:** brush/eraser, person selection, local LaMa inpainting, and background
+  removal, recoloring, or blur using downloaded ONNX models.
+- **Reusable styles:** compile an edit history or written brief into a recipe or
+  use generative processing; apply a style to a batch and optionally export a LUT.
+- **Version history:** continue from an earlier version without overwriting the
+  original. Export JPEG, WebP, or PNG separately.
+- **Mac workflow:** Russian/English UI, HEIC/HEIF import through macOS, and Instagram
+  carousel drafts with image and caption export. Publishing is manual.
+- **Automation:** CLI and stdio MCP tools share the editor's Rust services.
 
-## Импорт и занятое фото
+Local tools do not invoke Codex. Codex edits, style compilation, generative batches,
+QA, and caption generation use your configured Codex account and its limits.
+Image-generation availability depends on your Codex installation and account.
+Ekphrasis does not require a separate API key configuration.
 
-После импорта открывается отчёт с именем и итогом каждого файла, даже если
-выбрано одно фото. Из отчёта можно открыть успешно загруженные фото.
-Неверные изображения не мешают загрузке остальных и не оставляют незавершённых
-каталогов. Если при запуске пакета все новые файлы отклонены и старые фото
-не выбраны, пакет не создаётся.
+## Build and try it
 
-Во время обработки фото его нельзя удалить или сменить текущую версию:
-приложение отвечает «Фото сейчас обрабатывается — подождите», CLI выходит с кодом 3.
-Правка получает историю только выбранной ветки, без соседних правок.
+Install Rust (stable), Xcode Command Line Tools on macOS, and optionally Codex CLI
+for AI features. Authenticate Codex independently before using those features.
 
-## Ручные инструменты (без Codex)
-
-На экране фото есть вкладка «Инструменты». Всё работает локально
-(крейт `ek-imaging`) и не тратит подписку. Результат сохраняется новой версией в дереве с пометкой «Ручная правка: …».
-Это описание попадает в стиль, если потом нажать «Сохранить как стиль».
-
-- **Кадр.** Рамка кропа:
-  - поворот на 90°, отражение, выравнивание горизонта ±45°; рамка сама вписывается без пустых углов;
-  - пропорции: свободно, как в оригинале, 1:1, 4:5, 3:2, 2:3, 16:9, 9:16;
-  - **✨ Умный кроп**: поиск окна по карте значимости (края, кожа, насыщенность, правило третей,
-    штраф за разрезанные объекты) по мотивам [smartcrop.js](https://github.com/jwagner/smartcrop.js).
-- **Свет и цвет.** Ползунки «Экспозиция», «Контраст», «Света», «Тени», «Температура», «Оттенок»,
-  «Насыщенность» и «Сочность». Предпросмотр считается на копии до 1600 px, итог считается на полном размере.
-  - Кнопка «Авто» подбирает экспозицию, баланс белого и контраст. Сильные оттенки (закат, неон) она
-    считает частью сцены и почти не трогает.
-  - Двойной клик по ползунку сбрасывает его.
-- **Размер.** Поле «Длинная сторона, px» уменьшает фото.
-- **Экспорт.** «Экспорт» сохраняет JPEG, WebP или PNG с выбранным качеством и размером; версия в дереве не меняется.
-
-Порядок операций: отражение → поворот → кроп → размер → свет и цвет.
-Правка применяется к **показанной** версии.
-
-## Стереть и фон (локальные модели)
-
-Вкладка «Стереть и фон». Идеи взяты из IOPaint (Apache-2.0): меняется **только область под маской**,
-а все пиксели вне её остаются как в оригинале, в том числе при генеративной заливке через Codex.
-
-- **Маска.** Кисть и ластик с регулируемым размером, «↶» или Ctrl+Z отменяют штрих.
-- **👥 Найти людей.** Детектор YOLOX находит рамку каждого человека, U²-Net вырезает силуэт внутри рамки,
-  к силуэту добавляются ноги и контактная тень.
-  - Самый крупный человек считается главным и не выделяется, остальные выделяются сразу.
-  - В режиме «👆 Люди» клик по человеку выделяет его или снимает выделение.
-  - Невыделенные люди защищены: расширение маски на них не заходит.
-- **Чем заполнить.**
-  - **LaMa** работает локально, ~4 с на область. Каждая область обрабатывается в своём окне контекста 512×512.
-  - **Codex** работает генеративно, 1–3 мин. Codex получает вырезанный фрагмент и копию с маской,
-    закрашенной пурпурным, плюс необязательную подсказку. Затем обратно вклеивается только маска с мягким краем.
-- **Фон.** Объект выделяет IS-Net. Фон можно сделать прозрачным (PNG), залить цветом
-  или размыть, как в портретном режиме.
-
-Модели скачиваются при первом использовании в `models/` и затем загружаются в память. При открытии вкладки
-модели прогреваются заранее: первая загрузка LaMa на CPU занимает ~40 с.
-
-| Модель | Размер | Зачем | Лицензия |
-|---|---|---|---|
-| `yolox_m.onnx` (Megvii YOLOX) | ~100 МБ | рамки людей | Apache-2.0 |
-| `u2net_human_seg.onnx` (релиз rembg) | ~170 МБ | силуэт человека | Apache-2.0 |
-| `isnet-general-use.onnx` (релиз rembg) | ~170 МБ | объект и фон | Apache-2.0 |
-| `lama_fp32.onnx` (Carve/LaMa-ONNX) | ~200 МБ | заливка | Apache-2.0 |
-
-Модели запускаются через `onnxruntime` на CPU, torch не нужен.
-
-## Пресеты промптов
-
-Файл `presets.yaml` содержит пары «название кнопки → многострочный промпт».
-Приложение читает его при открытии папки, поэтому после правки файла приложение нужно перезапустить.
-
-```yaml
-Тёплая плёнка: |
-  Сделай в стиле тёплой цветной плёнки:
-  - тёплый баланс белого;
-  - приподнятые тени, лёгкое зерно.
-```
-
-Кнопки пресетов есть в двух местах:
-- на экране фото: клик подставляет текст в поле;
-- в форме «Новый стиль из описания»: клик подставляет название и текст.
-
-## Стили и пакеты (пайплайн)
-
-Стиль — это сохранённая цепочка правок, которую можно применить к любому количеству фото.
-
-- **Создать стиль** можно двумя способами:
-  - на экране фото нажать «Сохранить как стиль»: берутся промпты от v0 до текущей версии,
-    а пара «оригинал → результат» становится эталоном;
-  - на экране «Стили» описать стиль текстом, по одному шагу на строку.
-- **Компиляция.** Codex один раз анализирует стиль и выбирает режим:
-  - ⚡ **скрипт**: пишет декларативный рецепт `styles/<id>/style.json` (цепочка операций, см. ниже),
-    а Rust сам проверяет его на эталоне. Дальше каждое фото обрабатывается локально за секунды,
-    детерминированно и без Codex;
-  - 🎨 **генеративно**: когда нужны изменения содержимого. Каждое фото идёт в Codex
-    вместе с эталонной парой «до/после» и описанием стиля, чтобы серия выглядела одинаково.
-  - Режим можно переключить вручную. Стиль можно перекомпилировать.
-- **Пакет.** Можно выбрать фото в галерее или на экране стиля либо сразу добавить новые.
-  Одновременно идут не больше 2 запусков Codex (`codex_slots` в `ek-styles/src/service.rs`).
-  Каждый результат сохраняется как новая версия фото с пометкой «Стиль «…»».
-  Галочка «от оригинала» применяет стиль к v0, а не к текущей версии.
-
-Стили лежат в `styles/` и переживают перезапуск приложения. Пакеты хранятся в памяти.
-
-### Рецепт скрипт-стиля (`style.json`)
-
-```json
-{"version": 2, "kind": "script", "brief": "…", "summary": "Тёплая плёнка",
- "ops": [{"op": "adjust", "temperature": 25, "contrast": 12, "shadows": 15},
-         {"op": "curves", "rgb": [[0, 0.06], [0.5, 0.52], [1, 0.96]]},
-         {"op": "split_toning", "shadows": {"hue": 210, "sat": 0.2}, "highlights": {"hue": 40, "sat": 0.25}},
-         {"op": "vignette", "amount": -0.3},
-         {"op": "grain", "amount": 0.05}]}
-```
-
-Операции выполняются по порядку (`ek-imaging/src/recipe.rs`); значения обрезаются до допустимых
-диапазонов, а неизвестная операция или поле считаются ошибкой, и стиль уходит в генеративный режим.
-
-| Операция | Параметры |
-|---|---|
-| `adjust` | те же 8 слайдеров, что в «Инструментах»: `exposure` −2..2 EV, `contrast`, `highlights`, `shadows`, `temperature`, `tint`, `saturation`, `vibrance` −100..100 |
-| `curves` | `rgb`, `r`, `g`, `b`: 2..32 точки `[x, y]` в 0..1, монотонный кубический сплайн |
-| `split_toning` | `shadows` / `highlights`: `{hue 0..360, sat 0..1}`, `balance` −1..1 |
-| `bw` | `mix` `[r, g, b]` (по умолчанию яркость Rec.709), `strength` 0..1 |
-| `lut` | `file`: `.cube` в папке стиля (не `style.cube`), `strength` 0..1 |
-| `vignette` | `amount` −1..1 (минус — затемнение), `radius` 0..1.5, `softness` |
-| `grain` | `amount` 0..1, `size` — доля длинной стороны (0.0005), `seed` |
-| `sharpen` | `amount` 0..5, `radius_px` |
-| `blur` | `radius` — sigma как доля длинной стороны |
-| `crop_aspect` | `aspect` = ширина/высота, `anchor`: center/top/bottom/left/right |
-| `rotate` | `degrees`: 90/180/270 по часовой |
-| `flip` | `h`, `v` |
-| `resize` | `max_side` в пикселях |
-| `crop` | только для разовых правок: `x`, `y`, `w`, `h` — доли кадра 0..1 |
-| `straighten` | только для разовых правок: `degrees` −45..45 по часовой, пустые углы обрезаются |
-
-При компиляции Codex проверяет рецепт сам: в промпте ему дают команду
-`ekphrasis style-render style.json <эталон до> style_test.png --compare <эталон после>`, которая
-печатает размер и среднее отличие от эталона. Эту же скрытую команду можно запустить вручную.
-
-**Старые стили со `style.py`.** Больше не исполняются: режим «скрипт» для них недоступен,
-остаются LUT (если он уже запечён) и генеративный режим. Чтобы перевести такой стиль на рецепт,
-его достаточно перекомпилировать — `style.py` при этом удаляется.
-
-### Стабильность серии
-
-Хороший промпт сам по себе не гарантирует одинаковый результат: Codex и генерация картинок
-недетерминированы. Поэтому в приложении есть несколько уровней контроля.
-
-| Режим | Что даёт | Скорость |
-|---|---|---|
-| ⚡ скрипт (рецепт `style.json`) | точно одинаковая обработка всех фото | секунды |
-| 🎛 LUT (`style.cube`) | только цвет и тон, без зерна, виньетки и кропа; файл можно открыть в Lightroom, Photoshop, DaVinci, ffmpeg | ~1 с |
-| 🎨 генеративно | меняет содержимое кадра, стабильность ниже, её поднимают гибрид и QA (ниже) | 1–5 мин |
-
-- **LUT** запекается автоматически при компиляции скрипт-стиля: цветовые операции рецепта
-  вычисляются прямо в узлах решётки 17³. Зерно, виньетка, резкость, размытие и геометрия в LUT не входят;
-  тогда в `lut` стоит `"partial": true`. На экране стиля показано, насколько LUT отличается от полного рецепта.
-- **Гибрид (гармонизация).** После генерации среднее и разброс цвета в пространстве CIE Lab подтягиваются
-  к эталону. Сила настраивается от 0 до 1. В лог пишется цветовое расстояние до и после, например `11.5 → 4.7`.
-  При большой силе сцены с другой палитрой «перекрашиваются» под эталон.
-- **QA с повтором.** Codex-судья (песочница read-only) получает исходник, результат и эталонную пару
-  и ставит оценку от 1 до 10. Если оценка ниже порога, правка перегенерируется с замечаниями судьи,
-  и в итоге берётся лучшая попытка. Все попытки сохраняются как `v<N>_a<k>.png`.
-  QA примерно удваивает время и расход лимитов подписки на фото.
-- Настройки (`harmonize`, `harmonize_strength`, `qa`, `qa_threshold`, `qa_attempts`)
-  задаются для каждого стиля на его экране.
-
-## CLI и MCP
-
-Без окна всё доступно через один файл `ekphrasis`: CLI и MCP-сервер.
-Приложение для Mac описано ниже.
-
-```bash
-codex login                                # один раз, через ChatGPT
+```sh
+git clone https://github.com/karma-git/ekphrasis.git
+cd ekphrasis
 cd rust
-cargo build --release                      # файл: rust/target/release/ekphrasis
-./target/release/ekphrasis --root .. doctor
+cargo build --release --locked -p ekphrasis
+export PATH="$PWD/target/release:$PATH"
+mkdir -p "$HOME/Pictures/Ekphrasis"
+ekphrasis --root "$HOME/Pictures/Ekphrasis" photos import /absolute/path/photo.jpg
+ekphrasis --root "$HOME/Pictures/Ekphrasis" photos list
 ```
 
-`--root` (или `EKPHRASIS_ROOT`) — корень проекта. `doctor` проверяет `codex`,
-модели и запись в `data/`. Python не нужен.
+Use an ID from the list:
 
-**CLI.** `--json` даёт машинный вывод. Коды выхода: 0 успех, 1 ошибка, 2 неверные
-аргументы, 3 фото занято, 130 Ctrl+C (Codex останавливается, версия не создаётся).
-
-```bash
-ekphrasis photos list | import <файлы…> | show <id> | delete <id>
-ekphrasis edit <id> "сделай теплее" [--from N] [--model M]
-ekphrasis tools apply <id> --ops '<json>' [--from N]
-ekphrasis tools auto <id>
-ekphrasis tools smartcrop <id> --aspect 4:5
-ekphrasis erase <id> --mask mask.png [--engine lama|codex]
-ekphrasis background <id> --mode transparent|color|blur
-ekphrasis export <id> [--version N] --format jpeg|webp|png [--quality Q] [--max-side PX] -o out.jpg
-ekphrasis styles create --name "Тёплый" (--from-photo <id> | --text steps.txt)
-ekphrasis styles list | show <style> | compile <style> | apply <style> <id…> [--from-original]
+```sh
+export EKPHRASIS_ROOT="$HOME/Pictures/Ekphrasis"
+ekphrasis tools auto PHOTO_ID
+ekphrasis edit PHOTO_ID "Make the light warmer"
+ekphrasis export PHOTO_ID --format jpeg -o "$HOME/Desktop/edited.jpg"
 ```
 
-**MCP.** `ekphrasis mcp` работает по stdio. Регистрация в Claude Code:
+For the native Mac app, run from the repository root:
 
-```bash
-claude mcp add ekphrasis -- /полный/путь/rust/target/release/ekphrasis --root /полный/путь/ekphrasis mcp
-```
-
-Для Claude Desktop — та же команда и аргументы в `mcpServers`. Инструменты:
-`list_photos`, `import_photo`, `show_photo`, `edit_photo`, `apply_tools`, `auto_adjust`,
-`smart_crop`, `erase`, `remove_background`, `export_photo`, `list_styles`, `apply_style`,
-`job_status`. `edit_photo` и `apply_style` сразу отдают `job_id`; лог и итог даёт
-`job_status`. Удалять фото через MCP нельзя.
-
-## Проверки
-
-Codex, внешние обращения и загрузка моделей в тестах заменены заглушками. Нужен заданный
-`KIROCREW_SCRATCH`: тестовые фото и стили создаются только внутри этого каталога.
-Если переменная отсутствует, тесты останавливаются, не трогая реальные фото.
-В среде KiroCrew она задаётся автоматически.
-
-```bash
-cd rust
-export KIROCREW_SCRATCH=/tmp/ekphrasis-tests
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
-
-## Приложение для Mac
-
-Нативное окно на Rust/iced, для Apple Silicon и macOS 13 или новее.
-Нужны Rust и Xcode Command Line Tools. Сборка из корня проекта:
-
-```bash
+```sh
 bash rust/scripts/bundle-mac.sh
+open rust/target/bundle/Ekphrasis.app
 ```
 
-Результат: `rust/target/bundle/Ekphrasis.app`. ONNX Runtime встроен в бинарник; файлы моделей
-скачиваются при первом использовании. Перенесите пакет в «Программы». При первом запуске
-используйте правый клик → «Открыть»: пакет имеет локальную подпись, без нотарификации Apple.
+Choose a separate library folder for your photos. See [installation](docs/installation.md)
+for signing, dependency checks, and troubleshooting.
 
-Выберите папку с фото (`data/`, `styles/`, `models/`) или новую пустую папку.
-При первом запуске после переименования настройки, кэш и логи из каталогов `Photo Codex`
-переносятся в `Ekphrasis`, поэтому выбранная папка сохраняется. Переменные окружения
-теперь начинаются с `EKPHRASIS_` (например `EKPHRASIS_ROOT`), а MCP-сервер нужно
-перерегистрировать с новым путём к бинарнику `ekphrasis`. Codex CLI и
-вход в него нужны для Codex-правок и компиляции стилей. Статус зависимостей виден
-в «Настройки → Окружение».
+## Documentation
 
-Файлы приложения:
+| Guide | Contents |
+| --- | --- |
+| [Installation](docs/installation.md) | CLI, Mac bundle, Codex, models, troubleshooting |
+| [User guide](docs/user-guide.md) | Import, tools, masks, versions, styles, batches, export |
+| [CLI reference](docs/cli.md) | Commands, examples, root selection, exit codes |
+| [MCP reference](docs/mcp.md) | Client configuration, tool names, asynchronous jobs |
+| [Style recipes](docs/recipes.md) | Recipe schema, operations, LUTs, legacy styles |
+| [Architecture](docs/architecture.md) | Crates, processing flow, storage, limitations |
+| [Privacy and data](docs/privacy.md) | Local files, external calls, backups |
+| [Contributing](CONTRIBUTING.md) | Development, isolated tests, pull requests |
+| [Security](SECURITY.md) | Reporting vulnerabilities |
+| [Third-party notices](THIRD_PARTY_NOTICES.md) | Dependencies, models, assets |
+| [Public release checklist](docs/public-release.md) | Maintainer checks before changing visibility |
 
-- настройки: `~/Library/Application Support/Ekphrasis/settings.json`;
-- кэш: `~/Library/Caches/Ekphrasis/`;
-- логи по дням: `~/Library/Logs/Ekphrasis/app.log.*`;
-- фото, версии, стили и модели: выбранная папка Ekphrasis.
+## Limits
 
-Для изолированной проверки можно задать `EKPHRASIS_GUI_PROFILE`: настройки,
-кэш и логи будут в подкаталогах `support/`, `cache/`, `logs/` этого профиля.
-Это позволяет проверить собранный пакет без изменения личных настроек.
+Jobs and batches are in memory and do not survive process exit. One photo can have
+one running edit; different photos can run concurrently. Generative results are
+nondeterministic and can alter small details or text. Local models require a first
+network download and can take time to initialize. Keep backups of valuable photos.
 
-Для проверки внешнего вида: `EKPHRASIS_GUI_SHOTS=<папка>` проходит по главным экранам
-(галерея, фото, стили, стиль, настройки), сохраняет снимок окна каждого как PNG и закрывает
-приложение. Разрешение на запись экрана не нужно. `EKPHRASIS_GUI_THEME=light|dark` задаёт тему
-вместо системной.
+## License
 
-### Новое в Mac-приложении
-
-- Язык окна, меню и диалогов следует основному языку macOS: русский или английский.
-  Для остальных языков используется английский. После смены языка перезапустите приложение.
-- HEIC/HEIF добавляются через «Открыть фото» и перетаскивание. macOS декодирует
-  файл локально, версия v0 хранится как PNG. Входной HEIC остаётся без изменений.
-- Для Instagram выберите фото в галерее (Cmd/Shift или флажки), нажмите
-  «Пост для Instagram…». Выберите 4:5 или квадрат, порядок и положение каждого кадра.
-  Напишите подпись либо нажмите «Написать подпись через Codex».
-  Этот вызов передаёт выбранные фото Codex и использует ваш тариф; его можно остановить.
-- «Сохранить черновик» сохраняет пост в `<root>/instagram/`. Он доступен в списке
-  «Черновики и прошлые посты» после перезапуска. Экспорт создаёт отдельную новую папку
-  с нумерованными JPEG 1080×1350/1080×1080, `caption.txt` и `post.json`.
-  Публикация в Instagram остаётся ручной. Исходники и дерево версий не меняются.
-
-## Ограничения прототипа
-
-- Задачи и пакеты хранятся в памяти: выход из процесса обрывает текущую правку.
-- Одна правка на фото за раз. Параллельно можно править разные фото.
-- Генеративные правки перерисовывают кадр целиком, поэтому мелкие детали и текст могут «поплыть».
-- Это личный инструмент на своей подписке. Отдавать его другим пользователям
-  на своём логине ChatGPT нельзя по условиям OpenAI.
+Project-authored code and documentation are available under the [MIT License](LICENSE).
+Third-party dependencies, model weights, and user images retain their own terms;
+see [third-party notices](THIRD_PARTY_NOTICES.md).

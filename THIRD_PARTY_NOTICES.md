@@ -1,0 +1,50 @@
+# Third-party notices
+
+The [MIT license](LICENSE) covers Ekphrasis-authored material. It does not replace
+licenses for dependencies, downloaded model weights, or user-provided images/LUTs.
+
+## Rust dependencies
+
+Direct dependencies are declared in `rust/Cargo.toml` and each crate manifest;
+`rust/Cargo.lock` records the resolved graph. Notable components include iced, image,
+ONNX Runtime via `ort`, rmcp, Tokio, and macOS integration crates. When distributing
+binaries, collect the license texts/notices for the resolved dependency graph and
+native runtime components. This file is not a complete binary-distribution notice
+bundle or a legal clearance for every transitive dependency.
+
+## Algorithm and workflow references
+
+- Smart cropping uses a saliency approach inspired by
+  [smartcrop.js](https://github.com/jwagner/smartcrop.js), whose upstream
+  [license](https://github.com/jwagner/smartcrop.js/blob/main/LICENSE) is MIT.
+- The mask/inpainting workflow was informed by
+  [IOPaint](https://github.com/Sanster/IOPaint). Its upstream materials have their own
+  [license](https://github.com/Sanster/IOPaint/blob/main/LICENSE).
+
+These are attribution references, not statements that their code is vendored here.
+Retain any required notices if copying or adapting upstream code in future changes.
+
+## Downloaded models
+
+Weights are downloaded on demand and are excluded from Git. The source URLs are
+implemented in [`models.rs`](rust/crates/ek-masks/src/models.rs).
+
+| File | Purpose | Upstream |
+| --- | --- | --- |
+| `yolox_m.onnx` | Person detection | [YOLOX release](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) |
+| `u2net_human_seg.onnx` | Human segmentation | [rembg model release](https://github.com/danielgatis/rembg/releases/tag/v0.0.0), [U²-Net](https://github.com/xuebinqin/U-2-Net) |
+| `isnet-general-use.onnx` | Subject/background segmentation | [rembg model release](https://github.com/danielgatis/rembg/releases/tag/v0.0.0), [DIS](https://github.com/xuebinqin/DIS) |
+| `lama_fp32.onnx` | Inpainting | [Carve/LaMa-ONNX model card](https://huggingface.co/Carve/LaMa-ONNX), [LaMa](https://github.com/advimman/lama) |
+
+Review the upstream code, checkpoint, conversion, and dataset terms for the exact
+weights before redistributing them. Do not infer weight licensing from the rembg
+wrapper's license or label every model MIT. The Carve model card currently identifies
+its LaMa conversion as Apache-2.0. Models are not bundled in this source release.
+
+## Repository assets
+
+Fixture images in `rust/tests/fixtures/` and app artwork in
+`rust/crates/ekphrasis-mac/assets/` are included under the project's MIT license.
+The maintainer confirmed permission to publish these assets under MIT on 2026-11-30.
+This confirmation does not extend to user photos, downloaded weights, or future
+third-party sample images.
