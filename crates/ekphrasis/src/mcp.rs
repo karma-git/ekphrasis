@@ -1,6 +1,12 @@
 //! Stdio MCP: the same services as CLI and HTTP, with no deletion tool.
 use crate::app::App;
+use base64::prelude::*;
 use ek_core::{Error, Result};
+use ek_imaging::{
+    export::{encode, Format},
+    review::{self, Frame},
+    tools::open_version,
+};
 use rmcp::{model::*, service::RequestContext, RoleServer, ServerHandler, ServiceExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -32,10 +38,20 @@ struct Args {
     max_side: Option<u32>,
     out_path: Option<PathBuf>,
     overwrite: Option<bool>,
+    strip_metadata: Option<bool>,
     style_id: Option<String>,
     ids: Option<Vec<String>>,
     from_original: Option<bool>,
     job_id: Option<String>,
+    action: Option<ek_styles::batches::Action>,
+    test_first: Option<bool>,
+    preview: Option<bool>,
+    recipe: Option<Value>,
+    frames: Option<Vec<Frame>>,
+    columns: Option<u32>,
+    name: Option<String>,
+    text: Option<String>,
+    from_photo: Option<String>,
 }
 fn required<T>(v: Option<T>, name: &str) -> Result<T> {
     v.ok_or_else(|| Error::BadInput(format!("missing {name}")))
@@ -59,12 +75,112 @@ impl McpServer {
         Self { app }
     }
 
-    fn execute(&self, name: &str, value: Value) -> Result<Value> {
+    fn preview(
+        &self,
+        id: &str,
+        version: Option<u32>,
+        max_side: u32,
+    ) -> Result<(u32, ContentBlock)> {
+        if !(1..=1600).contains(&max_side) {
+            return Err(Error::BadInput("preview max_side must be 1..1600".into()));
+        }
+        let (_, version, image) = open_version(&self.app.root, id, version)?;
+        Ok((version.n, jpeg(&image, Some(max_side))?))
+    }
+
+    fn execute(&self, name: &str, value: Value) -> Result<Vec<ContentBlock>> {
         let a: Args = serde_json::from_value(value).map_err(|e| Error::BadInput(e.to_string()))?;
+        if name == "render_preview" {
+            let id = required(a.id, "id")?;
+            let (n, image) = self.preview(&id, a.version, a.max_side.unwrap_or(1024))?;
+            return Ok(vec![
+                ContentBlock::text(json!({"id":id,"version":n}).to_string()),
+                image,
+            ]);
+        }
+        if name == "contact_sheet" {
+            let sheet =
+                review::contact_sheet(&self.app.root, &required(a.frames, "frames")?, a.columns)?;
+            return Ok(vec![
+                ContentBlock::text(json!({"frames":sheet.frames}).to_string()),
+                jpeg(&sheet.image, None)?,
+            ]);
+        }
+
+        let preview = a.preview.unwrap_or(false);
+        let mut content = Vec::new();
+        let mut result = self.execute_json(name, a, &mut content)?;
+        if preview {
+            // Pin the exact result. Another client may already have advanced the branch.
+            let (id, version) = match name {
+                "apply_tools" | "apply_recipe" | "auto_adjust" | "smart_crop" => {
+                    (&result["photo"]["id"], &result["photo"]["current"])
+                }
+                "job_status" if result["status"] == "done" => {
+                    (&result["result"]["id"], &result["result"]["version"])
+                }
+                _ => (&Value::Null, &Value::Null),
+            };
+            if let (Some(id), Some(n)) = (id.as_str(), version.as_u64()) {
+                match self.preview(id, Some(n as u32), 1024) {
+                    Ok((_, image)) => content.push(image),
+                    // The edit committed. Don't report a failed call that the client may retry.
+                    Err(e) => result["preview_error"] = json!(e.to_string()),
+                }
+            }
+        }
+        content.insert(0, ContentBlock::text(result.to_string()));
+        Ok(content)
+    }
+
+    fn execute_json(&self, name: &str, a: Args, content: &mut Vec<ContentBlock>) -> Result<Value> {
         let app = &self.app;
         match name {
             "list_photos" => Ok(json!(app.root.list_photos()?)),
             "list_styles" => Ok(json!(app.root.list_styles()?)),
+            "analyze_photo" => review::analyze_photo(&app.root, &required(a.id, "id")?, a.version),
+            "apply_recipe" => {
+                let meta = crate::service::apply_recipe(
+                    app,
+                    &required(a.id, "id")?,
+                    ek_imaging::tools::RecipeEdit::New {
+                        base: a.from,
+                        recipe: &required(a.recipe, "recipe")?,
+                    },
+                )?;
+                Ok(json!({"photo":meta}))
+            }
+            "create_style" => {
+                let name = required(a.name, "name")?;
+                let style = match (a.text, a.from_photo, a.recipe) {
+                    (Some(text), None, None) => app.styles.create_text(&name, &text)?,
+                    (None, Some(id), None) => app.styles.create_photo(&name, &id)?,
+                    (None, None, Some(recipe)) => app.styles.create_recipe(&name, &recipe)?,
+                    _ => {
+                        return Err(Error::BadInput(
+                            "supply exactly one of text, from_photo or recipe".into(),
+                        ))
+                    }
+                };
+                Ok(json!(style))
+            }
+            "compile_style" => {
+                let sid = required(a.style_id, "style_id")?;
+                app.styles
+                    .start_compile(&sid, a.overwrite.unwrap_or(false))?;
+                Ok(json!({"id":sid, "status":"compiling"}))
+            }
+            "inspect_style" => {
+                let sid = required(a.style_id, "style_id")?;
+                let style = app.root.load_style(&sid)?;
+                let mut value = json!(style);
+                if style.status == "ready" && style.kind.as_deref() == Some("script") {
+                    let _guard = app.styles.read_lock(&sid)?;
+                    let spec = app.root.style_dir(&sid)?.join("style.json");
+                    value["recipe"] = ek_core::meta::read_json(&spec)?;
+                }
+                Ok(value)
+            }
             "show_photo" => Ok(json!(app.root.load_meta(&required(a.id, "id")?)?)),
             "import_photo" => {
                 let path = absolute(required(a.path, "path")?)?;
@@ -84,20 +200,19 @@ impl McpServer {
                     &id,
                 )
             }
-            "apply_tools" | "auto_adjust" | "smart_crop" => {
-                use ek_imaging::{
-                    ops::{parse_ops, Ops},
-                    smart, tools,
-                };
+            "apply_tools" => {
+                let (meta, ops) = crate::service::apply_operations(
+                    app,
+                    &required(a.id, "id")?,
+                    a.from,
+                    &required(a.ops, "ops")?,
+                )?;
+                Ok(json!({"photo":meta,"ops":ops}))
+            }
+            "auto_adjust" | "smart_crop" => {
+                use ek_imaging::{ops::Ops, smart, tools};
                 let id = required(a.id, "id")?;
                 let (meta, ops) = match name {
-                    "apply_tools" => {
-                        let ops = parse_ops(&required(a.ops, "ops")?)?;
-                        (
-                            tools::apply(&app.root, app.jobs.locks(), &id, a.from, &ops)?,
-                            ops,
-                        )
-                    }
                     "auto_adjust" => {
                         tools::apply_generated(&app.root, app.jobs.locks(), &id, a.from, |im| {
                             Ops {
@@ -172,12 +287,26 @@ impl McpServer {
             }
             "export_photo" => self.export(a),
             "apply_style" => {
-                let batch = app.batches.start(
+                let batch = app.batches.start_with_test(
                     &required(a.style_id, "style_id")?,
                     &required(a.ids, "ids")?,
                     a.from_original.unwrap_or(false),
+                    a.test_first.unwrap_or(false),
                 )?;
                 Ok(json!({"job_id":format!("batch:{}",batch.lock().unwrap().id)}))
+            }
+            "list_batches" => Ok(json!(app.batches.list().iter().map(|b| json!({
+                "job_id":format!("batch:{}",b.id), "style_id":b.style_id, "style_name":b.style_name,
+                "status":b.status(), "created":b.created, "total":b.items.len(),
+                "completed":b.items.iter().filter(|item|item.status=="done").count()
+            })).collect::<Vec<_>>())),
+            "batch_control" => {
+                let id = required(a.job_id, "job_id")?;
+                let bid = id
+                    .strip_prefix("batch:")
+                    .ok_or_else(|| Error::BadInput("expected batch job_id".into()))?;
+                app.batches.control(bid, required(a.action, "action")?)?;
+                Ok(json!({"job_id":id}))
             }
             "job_status" => {
                 let id = required(a.job_id, "job_id")?;
@@ -222,14 +351,30 @@ impl McpServer {
                     for item in &mut batch.items {
                         item.log.clear();
                     }
-                    let status = if !batch.done {
-                        "running"
-                    } else if batch.items.iter().any(|i| i.status == "error") {
-                        "error"
-                    } else {
-                        "done"
-                    };
-                    Ok(json!({"status":status,"log":log,"result":batch}))
+                    let status = batch.status();
+                    let mut result = json!({"status":status,"log":log,"result":batch});
+                    if status == "review" && a.preview.unwrap_or(false) {
+                        let mut frames = Vec::new();
+                        for item in &batch.items {
+                            if let Some(n) = item.n {
+                                for version in [item.base, n] {
+                                    frames.push(Frame {
+                                        id: item.pid.clone(),
+                                        version: Some(version),
+                                    });
+                                }
+                            }
+                        }
+                        if !frames.is_empty() {
+                            match review::contact_sheet(&app.root, &frames, Some(2))
+                                .and_then(|sheet| jpeg(&sheet.image, None))
+                            {
+                                Ok(image) => content.push(image),
+                                Err(e) => result["preview_error"] = json!(e.to_string()),
+                            }
+                        }
+                    }
+                    Ok(result)
                 } else {
                     Err(Error::BadInput("bad job_id".into()))
                 }
@@ -239,10 +384,7 @@ impl McpServer {
     }
 
     fn export(&self, a: Args) -> Result<Value> {
-        use ek_imaging::{
-            export::{encode, Format},
-            tools::open_version,
-        };
+        use crate::service::{export_photo, ExportOptions};
         let path = absolute(required(a.out_path, "out_path")?)?;
         let parent = std::fs::canonicalize(
             path.parent()
@@ -265,14 +407,23 @@ impl McpServer {
         {
             return Err(Error::BadInput("symlink output refused".into()));
         }
-        let (_, version, image) = open_version(&self.app.root, &required(a.id, "id")?, a.version)?;
         let format = match required(a.format, "format")?.as_str() {
             "jpeg" | "jpg" => Format::Jpeg,
             "webp" => Format::Webp,
             "png" => Format::Png,
             _ => return Err(Error::BadInput("bad format".into())),
         };
-        let bytes = encode(&image, format, a.quality.unwrap_or(95), a.max_side)?;
+        let exported = export_photo(
+            &self.app,
+            &required(a.id, "id")?,
+            a.version,
+            ExportOptions {
+                format,
+                quality: a.quality.unwrap_or(95),
+                max_side: a.max_side,
+                strip_metadata: a.strip_metadata.unwrap_or(false),
+            },
+        )?;
         let overwrite = a.overwrite.unwrap_or(false);
         let mut file = std::fs::OpenOptions::new()
             .write(true)
@@ -280,9 +431,9 @@ impl McpServer {
             .truncate(overwrite)
             .create_new(!overwrite)
             .open(&target)?;
-        file.write_all(&bytes)?;
+        file.write_all(&exported.bytes)?;
         file.flush()?;
-        Ok(json!({"path":target,"version":version.n,"mime":format.mime()}))
+        Ok(json!({"path":target,"version":exported.version,"mime":format.mime()}))
     }
 
     pub fn call(&self, name: &str, args: Value) -> CallToolResult {
@@ -290,33 +441,75 @@ impl McpServer {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.execute(name, args)))
                 .unwrap_or_else(|_| Err(Error::Codex("tool panicked".into())));
         match result {
-            Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
+            Ok(content) => CallToolResult::success(content),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
         }
     }
 }
 
+fn jpeg(image: &image::DynamicImage, max_side: Option<u32>) -> Result<ContentBlock> {
+    let bytes = encode(image, Format::Jpeg, 85, max_side)?;
+    Ok(ContentBlock::image(
+        BASE64_STANDARD.encode(bytes),
+        Format::Jpeg.mime(),
+    ))
+}
+
 pub fn definitions() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let integer = json!({"type":"integer","minimum":0});
-    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex","provider"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
+    let fields = json!({
+        "id":string, "prompt":string, "from":integer, "path":string,
+        "ops":{"type":"object"}, "aspect":string, "mask_path":string,
+        "engine":{"enum":["lama","codex","provider"]}, "hint":string,
+        "mode":{"enum":["transparent","color","blur"]}, "color":string,
+        "blur":integer, "version":integer, "format":{"enum":["jpeg","webp","png"]},
+        "quality":{"type":"integer","minimum":1,"maximum":100},
+        "max_side":integer, "out_path":string, "overwrite":{"type":"boolean"},
+        "strip_metadata":{"type":"boolean","description":"Omit EXIF including GPS and camera data. The sRGB profile is retained."},
+        "style_id":string, "ids":{"type":"array","items":string},
+        "from_original":{"type":"boolean"}, "job_id":string,
+        "action":{"enum":["pause","resume","cancel","approve","rollback","retry"]},
+        "test_first":{"type":"boolean"},
+        "preview":{"type":"boolean","description":"Include a JPEG of the resulting photo version"},
+        "recipe":{"type":"object","required":["ops"],"properties":{
+            "ops":{"type":"array","minItems":1,"maxItems":64,
+                   "items":{"type":"object","required":["op"],"properties":{"op":string}}}
+        }, "description":"Inline script recipe, e.g. {\"ops\":[{\"op\":\"adjust\",\"exposure\":0.2}]}. No external LUT files."},
+        "frames":{"type":"array","minItems":1,"maxItems":review::MAX_FRAMES,
+            "items":{"type":"object","required":["id"],"properties":{"id":string,"version":integer},"additionalProperties":false}},
+        "columns":{"type":"integer","minimum":1,"maximum":review::MAX_COLUMNS},
+        "name":string, "text":string, "from_photo":string
+    });
     [
         ("list_photos","List photos and version trees","",""),
         ("show_photo","Show a photo and its branch history","id","id"),
         ("import_photo","Import an image from an absolute path","path","path"),
         ("edit_photo","Start an AI edit; poll job_status","id prompt from","id prompt"),
-        ("apply_tools","Apply local geometry and adjustments","id ops from","id ops"),
-        ("auto_adjust","Apply automatic adjustments","id from","id"),
-        ("smart_crop","Apply a smart crop, aspect W:H","id aspect from","id aspect"),
+        ("render_preview","Return an inline JPEG of the selected or current version, max_side defaults to 1024","id version max_side","id"),
+        ("contact_sheet","Return an inline JPEG grid of labeled frames in input order","frames columns","frames"),
+        ("analyze_photo","Measure dimensions, luma histogram, EV correction, clipping percentages, RGB cast and sharpness","id version","id"),
+        ("apply_recipe","Validate and apply ordered recipe ops locally to a new version","id recipe from preview","id recipe"),
+        ("apply_tools","Apply manual controls or an ordered recipe object with an ops array","id ops from preview","id ops"),
+        ("auto_adjust","Apply automatic adjustments","id from preview","id"),
+        ("smart_crop","Apply a smart crop, aspect W:H","id aspect from preview","id aspect"),
         ("erase","Erase a full-size grayscale mask; poll job_status","id mask_path engine hint from","id mask_path engine"),
         ("remove_background","Replace or remove background; poll job_status","id mode color blur from","id mode"),
-        ("export_photo","Export outside app root; absolute out_path; overwrite defaults false","id version format quality max_side out_path overwrite","id format out_path"),
+        ("export_photo","Export outside app root; absolute out_path; overwrite defaults false. EXIF may include GPS unless strip_metadata is true.","id version format quality max_side out_path overwrite strip_metadata","id format out_path"),
         ("list_styles","List available styles","",""),
-        ("apply_style","Start a style batch; poll job_status","style_id ids from_original","style_id ids"),
-        ("job_status","Read job status, result and last 50 log lines","job_id","job_id"),
+        ("create_style","Supply one source. A recipe creates a ready local style. Text (one step per line) or from_photo creates a draft.","name text from_photo recipe","name"),
+        ("compile_style","Start AI compilation and poll inspect_style. Replacing ready assets requires overwrite.","style_id overwrite","style_id"),
+        ("inspect_style","Read style status, metadata and script recipe","style_id","style_id"),
+        ("apply_style","Start a style batch. Set test_first for a sample review before approval. Poll job_status","style_id ids from_original test_first","style_id ids"),
+        ("list_batches","List saved batches including interrupted work","",""),
+        ("batch_control","Pause, resume, cancel, retry failed items, approve test results or roll back test versions","job_id action","job_id action"),
+        ("job_status","Read job status, result and last 50 log lines. Set preview for a before/after sheet at sample review","job_id preview","job_id"),
     ].into_iter().map(|(name,description,keys,required)| {
         let properties: serde_json::Map<String,Value> = keys.split_whitespace().map(|key|(key.into(),fields[key].clone())).collect();
-        let schema = json!({"type":"object","properties":properties,"required":required.split_whitespace().collect::<Vec<_>>(),"additionalProperties":false});
+        let mut schema = json!({"type":"object","properties":properties,"required":required.split_whitespace().collect::<Vec<_>>(),"additionalProperties":false});
+        if name == "render_preview" {
+            schema["properties"]["max_side"] = json!({"type":"integer","minimum":1,"maximum":1600});
+        }
         let mut tool = Tool::default();
         tool.name = name.into(); tool.description = Some(description.into());
         tool.input_schema = Arc::new(schema.as_object().unwrap().clone());
@@ -345,12 +538,44 @@ impl ServerHandler for McpServer {
         request: CallToolRequestParams,
         _: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, rmcp::ErrorData> {
-        Ok(self
-            .call(
+        // Keep the stdio runtime responsive while decoding and rendering full-size photos.
+        let server = self.clone();
+        let slot = if matches!(
+            request.name.as_ref(),
+            "render_preview"
+                | "contact_sheet"
+                | "analyze_photo"
+                | "apply_recipe"
+                | "apply_style"
+                | "apply_tools"
+                | "auto_adjust"
+                | "smart_crop"
+                | "export_photo"
+                | "import_photo"
+        ) {
+            Some(
+                server
+                    .app
+                    .styles
+                    .local_slots
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?,
+            )
+        } else {
+            None
+        };
+        let response = tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            server.call(
                 &request.name,
                 Value::Object(request.arguments.unwrap_or_default()),
             )
-            .into())
+        })
+        .await
+        .map_err(|e| rmcp::ErrorData::internal_error(e.to_string(), None))?;
+        Ok(response.into())
     }
 }
 

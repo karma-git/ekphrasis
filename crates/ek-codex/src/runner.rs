@@ -76,13 +76,16 @@ impl Request {
 }
 
 #[derive(Debug, Clone)]
-pub struct CodexRun {
+pub struct Run {
+    pub recipe: Option<Value>,
     pub thread_id: Option<String>,
     pub last_message: String,
     pub returncode: Option<i32>,
     pub started: SystemTime,
     pub log: Vec<String>,
 }
+
+pub type CodexRun = Run;
 
 pub trait Runner: Send + Sync {
     fn is_codex(&self, _role: Role) -> bool {
@@ -302,6 +305,7 @@ impl CodexRunner for ProcessRunner {
             let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
             let mut stderr = BufReader::new(child.stderr.take().expect("piped stderr")).lines();
             let mut run = CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: String::new(),
                 returncode: None,

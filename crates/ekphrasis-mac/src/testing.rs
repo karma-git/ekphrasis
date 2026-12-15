@@ -89,6 +89,7 @@ impl CodexRunner for FakeCodex {
                 }
             }
             Ok(CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: if req.prompt.starts_with("Write one Instagram caption") {
                     assert_eq!(req.sandbox, "read-only");

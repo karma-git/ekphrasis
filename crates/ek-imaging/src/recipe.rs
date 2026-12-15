@@ -3,26 +3,34 @@
 //! Codex writes the recipe, Rust executes it — no Python involved.
 //!
 //! ```json
-//! {"version": 2, "kind": "script", "brief": "…", "summary": "…",
+//! {"version": 3, "kind": "script", "brief": "…", "summary": "…",
 //!  "ops": [{"op": "adjust", "exposure": 0.2, "contrast": 15},
 //!          {"op": "split_toning", "shadows": {"hue": 210, "sat": 0.2}},
 //!          {"op": "vignette", "amount": -0.3},
 //!          {"op": "grain", "amount": 0.05}]}
 //! ```
 //!
-//! Ops run in order. Colour ops (`adjust`, `curves`, `split_toning`, `bw`, `lut`) are
+//! Auto-normalization precedes the ordered creative ops. Colour ops (`adjust`, `hsl`, `curves`, `split_toning`, `bw`, `lut`) are
 //! per-pixel and can be baked into a 3D LUT; spatial ops (`vignette`, `grain`, `sharpen`,
 //! `blur`) and geometry (`crop_aspect`, `crop`, `straighten`, `rotate`, `flip`, `resize`) cannot.
 //!
 //! The same ops drive Codex's precise one-off edits (`ekphrasis style-render`), so no
 //! Python is needed anywhere.
 
+mod grading;
+mod masks;
+
+use std::collections::BTreeMap;
 use std::path::Path;
+
+pub use grading::Shift;
+pub use masks::{Mask, MaskResolver, MaskSource};
+use masks::{Masks, Selector};
 
 use ek_core::{Error, Result};
 use image::{imageops, DynamicImage, ImageBuffer, Rgb32FImage};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::adjust::{adjust_pixel, luma, AdjValues};
 use crate::color::{read_cube, Lut};
@@ -30,12 +38,30 @@ use crate::geometry::{fit_long_side, inscribed_rect, normalize, py_round, rotate
 use crate::ops::Ops;
 
 /// Format version written by the compile prompt.
-pub const RECIPE_VERSION: u64 = 2;
+pub const RECIPE_VERSION: u64 = 3;
 
 /// One op as written in JSON; validated and resolved into [`Op`] by [`Recipe::from_value`].
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum RawOp {
+    Hsl {
+        bands: BTreeMap<grading::Band, Shift>,
+    },
+    Clarity {
+        amount: f32,
+    },
+    Dehaze {
+        amount: f32,
+    },
+    AutoNormalize {
+        #[serde(default = "one")]
+        strength: f32,
+    },
+    Canvas {
+        #[serde(default)]
+        degrees: f64,
+        crop: Option<crate::ops::Crop>,
+    },
     Adjust {
         #[serde(default)]
         exposure: f32,
@@ -161,6 +187,16 @@ pub enum Anchor {
 /// A validated op, ready to run.
 #[derive(Debug, Clone)]
 pub enum Op {
+    Hsl([Shift; 8]),
+    Clarity(f32),
+    Dehaze(f32),
+    AutoNormalize(f32),
+    Masked(Mask, Box<Op>),
+    /// Expanded rotation followed by the editor's exact-aspect frame.
+    Canvas {
+        degrees: f64,
+        crop: Option<crate::ops::Crop>,
+    },
     Adjust(AdjValues),
     /// Lookup tables for the master and per-channel curves, [`CURVE_STEPS`] entries each.
     Curves(Box<[Vec<f32>; 4]>),
@@ -220,12 +256,41 @@ impl Op {
     pub fn is_color(&self) -> bool {
         matches!(
             self,
-            Op::Adjust(_) | Op::Curves(_) | Op::SplitToning { .. } | Op::Bw { .. } | Op::Lut { .. }
+            Op::Hsl(_)
+                | Op::Adjust(_)
+                | Op::Curves(_)
+                | Op::SplitToning { .. }
+                | Op::Bw { .. }
+                | Op::Lut { .. }
         )
+    }
+
+    fn supports_mask(&self) -> bool {
+        self.is_color()
+            || matches!(
+                self,
+                Self::Clarity(_) | Self::Dehaze(_) | Self::Vignette { .. }
+            )
+    }
+
+    fn grade(&self, work: &mut Rgb32FImage) {
+        match *self {
+            Self::Clarity(amount) => grading::local_contrast(work, amount, false),
+            Self::Dehaze(amount) => grading::local_contrast(work, amount, true),
+            Self::Vignette {
+                amount,
+                radius,
+                softness,
+            } => vignette(work, amount, radius, softness),
+            _ => work.pixels_mut().for_each(|p| {
+                p.0 = self.pixel(p.0).map(|c| c.clamp(0.0, 1.0));
+            }),
+        }
     }
 
     fn pixel(&self, x: [f32; 3]) -> [f32; 3] {
         match self {
+            Op::Hsl(bands) => grading::hsl(x, bands),
             Op::Adjust(a) => adjust_pixel(x, a),
             Op::Curves(tables) => {
                 let y = x.map(|v| curve_lookup(&tables[0], v));
@@ -256,6 +321,7 @@ impl Op {
 #[derive(Debug, Clone, Default)]
 pub struct Recipe {
     pub ops: Vec<Op>,
+    source: Vec<Value>,
 }
 
 fn bad(message: impl std::fmt::Display) -> Error {
@@ -296,16 +362,27 @@ impl Recipe {
         if raw.len() > 64 {
             return Err(bad("too many ops"));
         }
-        let ops = raw
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let op: RawOp = serde_json::from_value(v.clone())
-                    .map_err(|e| bad(format!("op #{}: {e}", i + 1)))?;
-                resolve(op, dir).map_err(|e| bad(format!("op #{}: {e}", i + 1)))
-            })
-            .collect::<Result<_>>()?;
-        Ok(Self { ops })
+        let mut ops = Vec::with_capacity(raw.len());
+        let mut source = raw.clone();
+        let mut normalize = None;
+        for (i, v) in raw.iter().enumerate() {
+            let op = parse_op(v.clone(), dir).map_err(|e| bad(format!("op #{}: {e}", i + 1)))?;
+            if matches!(op, Op::AutoNormalize(_)) && normalize.replace(i).is_some() {
+                return Err(bad("use auto_normalize at most once"));
+            }
+            ops.push(op);
+        }
+        // Normalize the original once, even if a client appended it to an existing grade.
+        if let Some(i) = normalize {
+            ops[..=i].rotate_right(1);
+            source[..=i].rotate_right(1);
+        }
+        Ok(Self { ops, source })
+    }
+
+    /// Compact editable inputs, without derived curve tables, masks or baked LUTs.
+    pub fn snapshot(&self) -> Value {
+        json!({"version": RECIPE_VERSION, "ops": &self.source})
     }
 
     /// `true` when every op is a per-pixel colour op, so a LUT reproduces the recipe exactly.
@@ -335,30 +412,58 @@ impl Recipe {
     }
 
     /// Run the whole recipe. Alpha is preserved; output is 8-bit RGB or RGBA.
-    pub fn apply(&self, im: &DynamicImage) -> DynamicImage {
-        let im = normalize(im.clone());
-        let mut alpha = match &im {
-            DynamicImage::ImageRgba8(rgba) => Some(ImageBuffer::<image::Luma<u8>, _>::from_fn(
-                rgba.width(),
-                rgba.height(),
-                |x, y| image::Luma([rgba.get_pixel(x, y)[3]]),
-            )),
-            _ => None,
-        };
-        let mut work: Rgb32FImage = im.to_rgb32f();
+    pub fn apply(&self, im: &DynamicImage) -> Result<DynamicImage> {
+        self.apply_with_masks(im, &|_, _| {
+            Err(bad("mask requires a segmentation provider"))
+        })
+    }
+
+    /// Resolve masks lazily at the current geometry. Model errors are propagated.
+    pub fn apply_with_masks(
+        &self,
+        im: &DynamicImage,
+        resolve_mask: &MaskResolver<'_>,
+    ) -> Result<DynamicImage> {
+        let (mut work, mut alpha) = split(normalize(im.clone()));
+        let mut masks = Masks::default();
         for op in &self.ops {
-            if op.is_color() {
-                work.pixels_mut().for_each(|p| {
-                    p.0 = op.pixel(p.0).map(|c| c.clamp(0.0, 1.0));
-                });
+            if op.supports_mask() {
+                op.grade(&mut work);
                 continue;
             }
             match *op {
-                Op::Vignette {
-                    amount,
-                    radius,
-                    softness,
-                } => vignette(&mut work, amount, radius, softness),
+                Op::AutoNormalize(strength) => {
+                    Op::Adjust(grading::normalization(im, strength)).grade(&mut work);
+                }
+                Op::Masked(mask, ref inner) => {
+                    let Some(weights) =
+                        masks.resolve(mask, || assemble(&work, alpha.as_ref()), resolve_mask)?
+                    else {
+                        continue;
+                    };
+                    let mut edited = work.clone();
+                    inner.grade(&mut edited);
+                    for ((p, q), weight) in
+                        work.pixels_mut().zip(edited.pixels()).zip(weights.pixels())
+                    {
+                        let t = f32::from(weight[0]) / 255.0;
+                        for c in 0..3 {
+                            p[c] += t * (q[c] - p[c]);
+                        }
+                    }
+                }
+                Op::Canvas { degrees, crop } => {
+                    let ops = Ops {
+                        rotate: degrees,
+                        crop,
+                        ..Ops::default()
+                    };
+                    (work, alpha) = split(crate::geometry::geometry(
+                        &assemble(&work, alpha.as_ref()),
+                        &ops,
+                    ));
+                    masks = Masks::default();
+                }
                 Op::Grain { amount, size, seed } => grain(&mut work, amount, size, seed),
                 Op::Sharpen { amount, radius_px } => {
                     let blurred = imageops::blur(&work, radius_px);
@@ -375,11 +480,13 @@ impl Recipe {
                     }
                 }
                 Op::CropAspect { aspect, anchor } => {
+                    masks = Masks::default();
                     let (x, y, w, h) = aspect_rect(work.width(), work.height(), aspect, anchor);
                     work = imageops::crop_imm(&work, x, y, w, h).to_image();
                     alpha = alpha.map(|a| imageops::crop_imm(&a, x, y, w, h).to_image());
                 }
                 Op::Rotate(deg) => {
+                    masks = Masks::default();
                     let (r, a) = match deg {
                         90 => (
                             imageops::rotate90(&work),
@@ -398,6 +505,7 @@ impl Recipe {
                     alpha = a;
                 }
                 Op::Flip { h, v } => {
+                    masks = Masks::default();
                     if h {
                         imageops::flip_horizontal_in_place(&mut work);
                         if let Some(a) = alpha.as_mut() {
@@ -412,6 +520,7 @@ impl Recipe {
                     }
                 }
                 Op::Crop { x, y, w, h } => {
+                    masks = Masks::default();
                     let (fw, fh) = (work.width() as f32, work.height() as f32);
                     let x0 = ((x * fw).round() as u32).min(work.width() - 1);
                     let y0 = ((y * fh).round() as u32).min(work.height() - 1);
@@ -421,6 +530,7 @@ impl Recipe {
                     alpha = alpha.map(|a| imageops::crop_imm(&a, x0, y0, cw, ch).to_image());
                 }
                 Op::Straighten(degrees) => {
+                    masks = Masks::default();
                     // Same resampling as the manual straighten slider, then trim the empty corners.
                     let (w, h) = (f64::from(work.width()), f64::from(work.height()));
                     let ops = Ops {
@@ -438,6 +548,7 @@ impl Recipe {
                     (work, alpha) = split(canvas.crop_imm(x0, y0, cw, ch));
                 }
                 Op::Resize(side) => {
+                    masks = Masks::default();
                     // Resize through the Pillow-compatible 8-bit path, like manual tools.
                     let current = assemble(&work, alpha.as_ref());
                     (work, alpha) = split(fit_long_side(current, side));
@@ -445,7 +556,7 @@ impl Recipe {
                 _ => unreachable!("colour ops handled above"),
             }
         }
-        assemble(&work, alpha.as_ref())
+        Ok(assemble(&work, alpha.as_ref()))
     }
 }
 
@@ -479,8 +590,47 @@ fn assemble(work: &Rgb32FImage, alpha: Option<&image::GrayImage>) -> DynamicImag
     }
 }
 
+fn parse_op(mut raw: Value, dir: &Path) -> Result<Op> {
+    let mask = raw
+        .as_object_mut()
+        .and_then(|obj| obj.remove("mask"))
+        .map(serde_json::from_value::<Selector>)
+        .transpose()
+        .map_err(bad)?;
+    let op = resolve(serde_json::from_value(raw).map_err(bad)?, dir)?;
+    match mask {
+        Some(m) if op.supports_mask() => Ok(Op::Masked(m.resolve()?, Box::new(op))),
+        Some(_) => Err(bad("mask requires a color or light operation")),
+        None => Ok(op),
+    }
+}
+
 fn resolve(op: RawOp, dir: &Path) -> Result<Op> {
     Ok(match op {
+        RawOp::Hsl { bands } => Op::Hsl(grading::mixer(bands)?),
+        RawOp::Clarity { amount } => Op::Clarity(finite("amount", amount)?.clamp(-1.0, 1.0)),
+        RawOp::Dehaze { amount } => Op::Dehaze(finite("amount", amount)?.clamp(-1.0, 1.0)),
+        RawOp::AutoNormalize { strength } => {
+            Op::AutoNormalize(finite("strength", strength)?.clamp(0.0, 1.0))
+        }
+        RawOp::Canvas { degrees, crop } => {
+            if let Some(c) = crop {
+                if c.x < 0.0
+                    || c.y < 0.0
+                    || c.w <= 0.001
+                    || c.h <= 0.001
+                    || c.x + c.w > 1.000001
+                    || c.y + c.h > 1.000001
+                    || c.aspect.is_some_and(|a| !(0.05..=20.).contains(&a))
+                {
+                    return Err(bad("invalid canvas crop"));
+                }
+            }
+            Op::Canvas {
+                degrees: degrees.rem_euclid(360.0),
+                crop,
+            }
+        }
         RawOp::Adjust {
             exposure,
             contrast,
@@ -893,7 +1043,7 @@ mod tests {
                 ("temperature", 30.0),
             ]),
         );
-        assert_eq!(r.apply(&im).to_rgb8(), manual.to_rgb8());
+        assert_eq!(r.apply(&im).unwrap().to_rgb8(), manual.to_rgb8());
         assert!(r.is_color_only());
     }
 
@@ -949,7 +1099,7 @@ mod tests {
         .unwrap();
         let im = gradient(64, 64);
         let lut = r.bake_lut(33).unwrap();
-        let a = r.apply(&im).to_rgb8();
+        let a = r.apply(&im).unwrap().to_rgb8();
         let b = crate::color::apply_lut(&im, &lut).to_rgb8();
         let max = a
             .as_raw()
@@ -974,15 +1124,16 @@ mod tests {
         let im = DynamicImage::ImageRgba8(RgbaImage::from_fn(40, 30, |x, _| {
             Rgba([128, 128, 128, (x * 6) as u8])
         }));
-        let a = r.apply(&im);
-        assert_eq!(a, r.apply(&im));
+        let a = r.apply(&im).unwrap();
+        assert_eq!(a, r.apply(&im).unwrap());
         let rgba = a.as_rgba8().expect("alpha kept");
         assert_eq!((rgba.width(), rgba.height()), (40, 30));
         assert_eq!(rgba.get_pixel(10, 5)[3], 60);
         // Vignette darkens corners more than the centre.
         let plain = recipe(json!([{"op": "vignette", "amount": -0.8}]))
             .unwrap()
-            .apply(&gradient(40, 40).grayscale());
+            .apply(&gradient(40, 40).grayscale())
+            .unwrap();
         let g = plain.to_luma8();
         assert!(g.get_pixel(0, 0)[0] < 10);
     }
@@ -991,7 +1142,7 @@ mod tests {
     fn geometry_ops() {
         let im = gradient(400, 200);
         let r = recipe(json!([{"op": "crop_aspect", "aspect": 1.0, "anchor": "left"}])).unwrap();
-        let out = r.apply(&im).to_rgb8();
+        let out = r.apply(&im).unwrap().to_rgb8();
         assert_eq!(out.dimensions(), (200, 200));
         assert_eq!(out.get_pixel(0, 0), im.to_rgb8().get_pixel(0, 0));
         let r = recipe(json!([
@@ -1000,7 +1151,7 @@ mod tests {
             {"op": "resize", "max_side": 100}
         ]))
         .unwrap();
-        assert_eq!(r.apply(&im).to_rgb8().dimensions(), (50, 100));
+        assert_eq!(r.apply(&im).unwrap().to_rgb8().dimensions(), (50, 100));
         assert!(!recipe(json!([{"op": "rotate", "degrees": 360}]))
             .unwrap()
             .ops[0]
@@ -1011,7 +1162,7 @@ mod tests {
     fn crop_takes_fractions_of_the_frame() {
         let r = recipe(json!([{"op": "crop", "x": 0.25, "y": 0.5, "w": 0.5, "h": 0.5}])).unwrap();
         let src = gradient(200, 100);
-        let out = r.apply(&src);
+        let out = r.apply(&src).unwrap();
         assert_eq!((out.width(), out.height()), (100, 50));
         assert_eq!(
             out.to_rgb8().get_pixel(0, 0),
@@ -1024,7 +1175,7 @@ mod tests {
         let r = recipe(json!([{"op": "straighten", "degrees": 5}])).unwrap();
         let src =
             DynamicImage::ImageRgba8(RgbaImage::from_pixel(300, 200, Rgba([200, 100, 50, 255])));
-        let out = r.apply(&src);
+        let out = r.apply(&src).unwrap();
         let (iw, ih) = inscribed_rect(300.0, 200.0, 5.0);
         assert_eq!(
             (out.width(), out.height()),
@@ -1044,6 +1195,7 @@ mod tests {
             recipe(json!([{"op": "straighten", "degrees": 0}]))
                 .unwrap()
                 .apply(&src)
+                .unwrap()
                 .width()
                 == 300
         );

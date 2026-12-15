@@ -1,5 +1,5 @@
 use ek_core::{Error, Result};
-use ek_imaging::ops::{parse_ops_str, Ops};
+use ek_imaging::ops::Ops;
 use ek_imaging::{export, smart, tools};
 use serde_json::json;
 use std::io::Write;
@@ -9,9 +9,25 @@ use crate::app::App;
 
 pub fn run(app: &App, out: &Out, cmd: ToolsCmd) -> Result<()> {
     match cmd {
+        ToolsCmd::Rerender { id, version, ops } => {
+            let replacement = ops.as_deref().map(serde_json::from_str).transpose()?;
+            let meta = ekphrasis::service::apply_recipe(
+                app,
+                &id,
+                tools::RecipeEdit::Replay {
+                    version,
+                    replacement: replacement.as_ref(),
+                },
+            )?;
+            out.print(|| format!("{} v{}", id, meta.current), || json!(meta));
+        }
         ToolsCmd::Apply { id, ops, from } => {
-            let ops = parse_ops_str(&ops)?;
-            let meta = tools::apply(&app.root, app.jobs.locks(), &id, from, &ops)?;
+            let raw = if ops.trim().is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str(&ops)?
+            };
+            let (meta, _) = ekphrasis::service::apply_operations(app, &id, from, &raw)?;
             let version = ek_core::store::current_version(&meta)?;
             out.print(
                 || {
@@ -69,27 +85,41 @@ pub fn run(app: &App, out: &Out, cmd: ToolsCmd) -> Result<()> {
 }
 
 pub fn export(app: &App, out: &Out, args: ExportArgs) -> Result<()> {
-    // An output path must never clobber a source version or an unrelated file.
-    let (_, version, im) = tools::open_version(&app.root, &args.id, args.version)?;
+    use ekphrasis::service::{export_photo, ExportOptions};
     let format = match args.format {
         Format::Jpeg => export::Format::Jpeg,
         Format::Webp => export::Format::Webp,
         Format::Png => export::Format::Png,
     };
-    let bytes = export::encode(&im, format, args.quality, args.max_side)?;
+    let exported = export_photo(
+        app,
+        &args.id,
+        args.version,
+        ExportOptions {
+            format,
+            quality: args.quality,
+            max_side: args.max_side,
+            strip_metadata: args.strip_metadata,
+        },
+    )?;
+    // An output path must never clobber a source version or an unrelated file.
+    let path = write_new(&args.output, &exported.bytes)?;
+    out.print(
+        || path.display().to_string(),
+        || json!({"path":path,"version":exported.version,"mime":format.mime()}),
+    );
+    Ok(())
+}
+
+pub(super) fn write_new(output: &std::path::Path, bytes: &[u8]) -> Result<std::path::PathBuf> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&args.output)?;
-    if let Err(e) = file.write_all(&bytes).and_then(|_| file.flush()) {
+        .open(output)?;
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.flush()) {
         drop(file);
-        let _ = std::fs::remove_file(&args.output);
+        let _ = std::fs::remove_file(output);
         return Err(e.into());
     }
-    let path = std::fs::canonicalize(&args.output)?;
-    out.print(
-        || path.display().to_string(),
-        || json!({"path":path,"version":version.n,"mime":format.mime()}),
-    );
-    Ok(())
+    Ok(std::fs::canonicalize(output)?)
 }

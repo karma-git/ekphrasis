@@ -47,6 +47,7 @@ impl App {
             Box::new(move |ctx, meta, base, out| {
                 let dir = root.photo_dir(&meta.id)?;
                 let history = branch_history(meta, base.n)?;
+                let scratch = crate::service::recipe_timestamp(&dir);
                 let request = Request::new(
                     &dir,
                     edit_prompt(&base.file, out, &text, &history, renderer().as_deref()),
@@ -78,6 +79,7 @@ impl App {
                     watcher.abort();
                     result
                 })?;
+                let extra = crate::service::edit_metadata(&dir, out, scratch, run.recipe.as_ref());
                 runner.finish(Role::Edit, &run, &dir, out, Some(&log))?;
                 Ok((
                     if run.last_message.is_empty() {
@@ -85,7 +87,7 @@ impl App {
                     } else {
                         run.last_message
                     },
-                    Default::default(),
+                    extra,
                 ))
             }),
         )
@@ -96,9 +98,13 @@ impl App {
     }
 
     pub fn with_providers(root: Root, providers: Config) -> ek_core::Result<Self> {
-        let segmenter = Arc::new(ek_masks::runtime::OrtSegmenter::new(root.clone()));
-        let mut app =
-            Self::with_dependencies(root, Arc::new(ProviderRunner::new(providers)), segmenter)?;
+        let segmenter: Arc<dyn ek_masks::runtime::Segmenter> =
+            Arc::new(ek_masks::runtime::OrtSegmenter::new(root.clone()));
+        let mut app = Self::with_dependencies(
+            root,
+            Arc::new(ProviderRunner::new(providers, segmenter.clone())),
+            segmenter,
+        )?;
         app.providers = providers;
         Ok(app)
     }
@@ -111,12 +117,13 @@ impl App {
         root.ensure_dirs()?;
         let jobs = JobRegistry::new(root.clone(), PhotoLocks::new());
         let mut styles = ek_styles::service::Styles::new(root.clone(), Arc::clone(&runner));
-        Arc::get_mut(&mut styles)
-            .expect("new style service")
-            .photo_locks = Arc::clone(jobs.locks());
-        Arc::get_mut(&mut styles)
-            .expect("new style service")
-            .renderer = renderer();
+        let service = Arc::get_mut(&mut styles).expect("new style service");
+        service.photo_locks = Arc::clone(jobs.locks());
+        service.renderer = renderer();
+        let engine = Arc::clone(&segmenter);
+        service.resolve_mask = Arc::new(move |source, image| {
+            ek_masks::segment::recipe_mask(engine.as_ref(), source, image)
+        });
         let batches = ek_styles::batches::Batches::new(Arc::clone(&styles));
         Ok(Self {
             root,

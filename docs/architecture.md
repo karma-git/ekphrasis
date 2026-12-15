@@ -48,6 +48,7 @@ Optional harmonization and QA add further processing.
   data/<photo-id>/
     meta.json
     v0.jpg                 # extension depends on import
+    v0.exif                # optional original TIFF EXIF with orientation reset
     v1.png
     v2.png
   styles/<style-id>/
@@ -56,20 +57,31 @@ Optional harmonization and QA add further processing.
     ref_before.jpg         # optional; extension can vary
     ref_after.png          # optional
     style.cube             # optional
+  batches/<batch-id>.json  # style batch, selected bases and per-item results
   models/                  # downloaded ONNX weights
   instagram/               # Mac post drafts
 ```
 
 Metadata records parent version IDs; version numbers alone do not identify a branch.
 Do not hand-edit metadata while an application process is using the library.
-Original imports are preserved as v0 after decoding/orientation normalization, rather
-than guaranteed byte-for-byte copies of the input file.
+The importer produces oriented 8-bit sRGB working pixels. It uses moxcms to
+transform embedded RGB profiles and macOS ColorSync for HEIC. Keep a separate
+backup of the input file if original bytes, full gamut, or higher precision matter.
+The optional EXIF sidecar belongs to the photo, so exports from any branch can reuse
+it. Older libraries still open without a sidecar. Reimport the source to recover
+previously discarded EXIF or to recalculate colors from its embedded profile.
 
 ## Runtime boundaries
 
-Jobs/batches live in memory. Exiting interrupts work; there is no persistent queue or
-built-in network server. Photo locks prevent conflicting operations; do not assume
-independent processes sharing a library form a coordinated multi-user service.
+Single-photo jobs live in memory. Each style batch has an exclusive file lock
+while active and atomically replaces its JSON as items start and finish. A stale
+running record becomes resumable once the owner exits. New versions record their
+`batch_id` so an interrupted checkpoint can be reconciled without a duplicate edit.
+The queue checks style metadata and the script or LUT digest before continuing.
+Gallery picks and rejects are the optional `flag` field in photo metadata.
+
+The application has no built-in network server. Photo locks prevent conflicting
+edits. Processes sharing a library operate independently.
 The current GUI targets macOS/Apple Silicon. Bundling, release signing, and
 notarization are separate from normal Cargo tests.
 

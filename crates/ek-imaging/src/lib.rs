@@ -9,5 +9,6 @@ pub mod ops;
 pub mod preview;
 pub mod recipe;
 pub mod resample;
+pub mod review;
 pub mod smart;
 pub mod tools;

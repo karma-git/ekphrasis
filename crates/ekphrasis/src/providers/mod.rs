@@ -3,12 +3,13 @@ mod http;
 
 use ek_codex::runner::{CodexRun, Log, ProcessRunner, Request, Role, RunFuture, Runner, Task};
 use ek_core::{Error, Result};
-use ek_imaging::recipe::Recipe;
+use ek_masks::runtime::Segmenter;
 use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Cursor;
 use std::path::{Component, Path};
+use std::sync::Arc;
 use std::time::SystemTime;
 use tokio_util::sync::CancellationToken;
 
@@ -158,12 +159,14 @@ pub trait ImageProvider: Send + Sync {
 pub struct ProviderRunner {
     config: Config,
     codex: ProcessRunner,
+    segmenter: Arc<dyn Segmenter>,
 }
 
 impl ProviderRunner {
-    pub fn new(config: Config) -> Self {
+    pub fn new(config: Config, segmenter: Arc<dyn Segmenter>) -> Self {
         Self {
             config,
+            segmenter,
             codex: ProcessRunner::default(),
         }
     }
@@ -201,13 +204,14 @@ impl Runner for ProviderRunner {
                 log(&format!("Sending request to {provider}"));
             }
             let started = SystemTime::now();
-            let reply = tokio::select! {
+            let (reply, recipe) = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Err(Error::Cancelled("Cancelled".into())),
-                reply = run_direct(&api, &req, task, image) => reply?,
+                reply = run_direct(&api, &req, task, image, self.segmenter.as_ref()) => reply?,
             };
             Ok(CodexRun {
                 last_message: reply,
+                recipe,
                 thread_id: None,
                 returncode: Some(0),
                 started,
@@ -243,7 +247,8 @@ async fn run_direct(
     req: &Request,
     task: &Task,
     image: bool,
-) -> Result<String> {
+    segmenter: &dyn Segmenter,
+) -> Result<(String, Option<Value>)> {
     // Re-encode without filenames or metadata. Only structured tasks use thumbnails.
     let paths = req.images.clone();
     let images = tokio::task::spawn_blocking(move || {
@@ -282,7 +287,7 @@ async fn run_direct(
         let pixels = image::load_from_memory(&bytes)
             .map_err(|_| Error::Provider("Invalid generated image".into()))?;
         save_png(&req.workdir, output, &pixels)?;
-        return Ok("Generated image".into());
+        return Ok(("Generated image".into(), None));
     }
     let prompt = match task {
         Task::Caption | Task::Qa => req.prompt.clone(),
@@ -292,34 +297,34 @@ async fn run_direct(
     };
     let reply = api.complete(prompt, images).await?;
     if matches!(task, Task::Caption) {
-        return Ok(reply);
+        return Ok((reply, None));
     }
     let mut spec = parse_reply(&reply)?;
     if matches!(task, Task::Qa) {
         if !matches!(spec["score"].as_u64(), Some(1..=10)) || !spec["reason"].is_string() {
             return Err(Error::Provider("Invalid QA score or reason".into()));
         }
-        return Ok(spec.to_string());
+        return Ok((spec.to_string(), None));
     }
-    if spec["ops"]
-        .as_array()
-        .is_some_and(|ops| ops.iter().any(|op| op["op"] == "lut"))
-    {
-        return Err(Error::Provider(
-            "Generated recipes cannot reference external files".into(),
-        ));
-    }
-    let recipe = Recipe::from_value(&spec, &req.workdir)?;
-    if let Task::Edit { output, .. } = task {
+    let recipe = ek_imaging::tools::inline_recipe(&spec)?;
+    let snapshot = if let Task::Edit { output, .. } = task {
         let source = req
             .images
             .first()
             .ok_or_else(|| Error::BadInput("Missing image".into()))?;
         let pixels = image::open(source).map_err(|e| Error::Image(e.to_string()))?;
-        save_png(&req.workdir, output, &recipe.apply(&pixels))?;
+        let result = recipe.apply_with_masks(&pixels, &|source, im| {
+            ek_masks::segment::recipe_mask(segmenter, source, im)
+        })?;
+        save_png(&req.workdir, output, &result)?;
+        Some(recipe.snapshot())
     } else {
         spec["kind"] = "script".into();
         ek_core::meta::write_json(&req.workdir.join("style.json"), &spec)?;
-    }
-    Ok(spec["summary"].as_str().unwrap_or("Applied recipe").into())
+        None
+    };
+    Ok((
+        spec["summary"].as_str().unwrap_or("Applied recipe").into(),
+        snapshot,
+    ))
 }

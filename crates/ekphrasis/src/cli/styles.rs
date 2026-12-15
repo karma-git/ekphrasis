@@ -113,6 +113,9 @@ pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
                     }
                     printed[i] = item.log.len();
                 }
+                if let Some(message) = &snapshot.queue_error {
+                    return Err(Error::Image(format!("batch checkpoint failed: {message}")));
+                }
                 if snapshot.done {
                     if interrupted {
                         return Err(Error::Cancelled("Отменено".into()));
@@ -140,9 +143,28 @@ pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
     Ok(())
 }
 
+/// Codex runs the standalone renderer from the photo or style folder.
+/// Reuse the library's model cache rather than downloading a copy per frame.
+fn model_root(cwd: &std::path::Path) -> &std::path::Path {
+    let Some(collection) = cwd.parent() else {
+        return cwd;
+    };
+    let metadata = match collection.file_name().and_then(|s| s.to_str()) {
+        Some("data") => "meta.json",
+        Some("styles") => "style.meta.json",
+        _ => return cwd,
+    };
+    if cwd.join(metadata).is_file() {
+        collection.parent().unwrap_or(cwd)
+    } else {
+        cwd
+    }
+}
+
 /// `ekphrasis style-render`: run a recipe on one image, optionally report MAE to a reference.
 pub fn render(
     out: &Out,
+    root: Option<std::path::PathBuf>,
     recipe: &std::path::Path,
     input: &std::path::Path,
     output: &std::path::Path,
@@ -150,7 +172,14 @@ pub fn render(
 ) -> Result<()> {
     let recipe = ek_imaging::recipe::Recipe::load(recipe)?;
     let image = ek_imaging::preview::open_image(input)?;
-    let result = recipe.apply(&image);
+    let root = match root {
+        Some(dir) => ek_core::store::Root::resolve(Some(dir))?,
+        None => ek_core::store::Root::new(model_root(&std::env::current_dir()?)),
+    };
+    let engine = ek_masks::runtime::OrtSegmenter::new(root);
+    let result = recipe.apply_with_masks(&image, &|source, im| {
+        ek_masks::segment::recipe_mask(&engine, source, im)
+    })?;
     result
         .save_with_format(output, image::ImageFormat::Png)
         .map_err(|e| Error::Image(e.to_string()))?;
@@ -185,4 +214,25 @@ pub fn render(
         || serde_json::json!({"width": result.width(), "height": result.height(), "mae": mae}),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ek_core::testing::{fixture_root, FIXTURE_PHOTOS, FIXTURE_STYLE};
+
+    #[test]
+    fn nested_renderers_share_the_library_model_folder() {
+        let t = fixture_root();
+        let base = t.path();
+        for folder in [
+            base.join("data").join(FIXTURE_PHOTOS[0]),
+            base.join("styles").join(FIXTURE_STYLE),
+        ] {
+            assert_eq!(model_root(&folder), base);
+        }
+        let standalone = base.join("styles/other");
+        assert_eq!(model_root(&standalone), standalone);
+        assert_eq!(model_root(base), base);
+    }
 }

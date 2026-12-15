@@ -11,9 +11,11 @@ use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::{kind_label, muted};
 use crate::theme;
 
+type Library = (Vec<StyleMeta>, Vec<(String, String)>);
+
 #[derive(Debug, Clone)]
 pub enum Msg {
-    Loaded(Res<Vec<StyleMeta>>),
+    Loaded(Res<Library>),
     Name(String),
     Steps(text_editor::Action),
     Preset(String, String),
@@ -27,6 +29,7 @@ fn wrap(m: Msg) -> Message {
 
 pub struct StylesScreen {
     pub styles: Vec<StyleMeta>,
+    batches: Vec<(String, String)>,
     name: String,
     steps: text_editor::Content,
     presets: Vec<(String, String)>,
@@ -46,6 +49,7 @@ impl StylesScreen {
     pub fn new(ctx: &Ctx) -> (Self, Task<Message>) {
         let s = Self {
             styles: vec![],
+            batches: vec![],
             name: String::new(),
             steps: text_editor::Content::new(),
             presets: ctx.app.root.presets(),
@@ -56,15 +60,35 @@ impl StylesScreen {
 
     pub fn load(ctx: &Ctx) -> Task<Message> {
         let app = ctx.app.clone();
-        Task::perform(blocking(move || app.root.list_styles()), |r| {
-            wrap(Msg::Loaded(r))
-        })
+        Task::perform(
+            blocking(move || {
+                let batches = app
+                    .batches
+                    .list()
+                    .into_iter()
+                    .map(|b| {
+                        let count = b.items.iter().filter(|i| i.status == "done").count();
+                        let title = format!(
+                            "{} · {count}/{} · {} · {}",
+                            b.style_name,
+                            b.items.len(),
+                            super::batch::label(&b),
+                            b.id
+                        );
+                        (b.id, title)
+                    })
+                    .collect();
+                Ok((app.root.list_styles()?, batches))
+            }),
+            |r| wrap(Msg::Loaded(r)),
+        )
     }
 
     pub fn update(&mut self, ctx: &Ctx, msg: Msg) -> Task<Message> {
         match msg {
-            Msg::Loaded(Ok(s)) => {
-                self.styles = s;
+            Msg::Loaded(Ok((styles, batches))) => {
+                self.styles = styles;
+                self.batches = batches;
                 Task::none()
             }
             Msg::Loaded(Err(e)) => Task::done(Message::error(e)),
@@ -140,6 +164,21 @@ impl StylesScreen {
                 .width(Length::Fill)
                 .on_press(Message::Nav(Route::Style(s.id.clone()))),
             );
+        }
+        if !self.batches.is_empty() {
+            list = list.push(
+                text(crate::i18n::choose("Пакеты", "Batches"))
+                    .size(theme::HEADING)
+                    .font(theme::STRONG),
+            );
+            for (id, title) in &self.batches {
+                list = list.push(
+                    button(text(title.as_str()))
+                        .style(theme::secondary)
+                        .width(Length::Fill)
+                        .on_press(Message::Nav(Route::Batch(id.clone()))),
+                );
+            }
         }
         let mut presets = Row::new().spacing(6);
         for (name, body) in &self.presets {

@@ -630,7 +630,10 @@ pub fn export_post(root: &Root, draft: &Draft, parent: &Path) -> Res<PathBuf> {
         .map_err(|e| e.to_string())?;
     for (i, photo) in draft.photos.iter().enumerate() {
         let im = render(&load(root, photo)?, photo, draft.shape.dimensions());
-        ek_core::upload::save_jpeg(&im, &temporary.path().join(format!("{:02}.jpg", i + 1)), 95)
+        // Social exports carry the working colour profile but never camera/GPS data.
+        let jpeg = ek_imaging::export::encode(&im, ek_imaging::export::Format::Jpeg, 95, None)
+            .map_err(|e| e.to_string())?;
+        std::fs::write(temporary.path().join(format!("{:02}.jpg", i + 1)), jpeg)
             .map_err(|e| e.to_string())?;
     }
     std::fs::write(temporary.path().join("caption.txt"), &draft.caption)

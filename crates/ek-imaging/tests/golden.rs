@@ -215,3 +215,16 @@ fn export_formats_dimensions_alpha_and_quality() {
     assert_eq!(png.as_bytes(), source.as_bytes());
     assert!(encode(&source, Format::Png, 92, Some(0)).is_err());
 }
+
+#[test]
+fn manual_controls_round_trip_through_recipe_v3() {
+    check_ops(0..=11, |image, ops| {
+        let spec = ops.recipe();
+        if ops.is_noop() {
+            return image.clone();
+        }
+        let recipe = ek_imaging::tools::inline_recipe(&spec).unwrap();
+        assert_eq!(recipe.snapshot(), spec);
+        recipe.apply(image).unwrap()
+    });
+}

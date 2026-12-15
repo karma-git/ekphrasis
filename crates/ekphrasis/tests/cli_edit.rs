@@ -40,6 +40,12 @@ fn cmd(t: &TestRoot) -> Command {
 #[test]
 fn edit_uses_only_selected_branch_and_logs_to_stderr() {
     let t = fixture_root();
+    // An abandoned scratch recipe must not be attributed to this run.
+    std::fs::write(
+        t.path().join("data").join(PID).join("_recipe.json"),
+        r#"{"ops":[{"op":"bw"}]}"#,
+    )
+    .unwrap();
     fake(
         &t,
         r#"
@@ -68,6 +74,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Готов
     );
     let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(meta["versions"][4]["parent"], 2);
+    assert!(meta["versions"][4].get("recipe").is_none());
     assert_eq!(meta["current"], 4);
     assert!(String::from_utf8_lossy(&out.stderr).contains("💬 Готово"));
     let dir = t.path().join("data").join(PID);
@@ -105,6 +112,8 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Выров
         String::from_utf8_lossy(&out.stderr)
     );
     let dir = t.path().join("data").join(PID);
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(meta["versions"][4]["recipe"]["ops"][0]["op"], "straighten");
     let before = image::open(dir.join("v3.png")).unwrap();
     let after = image::open(dir.join("v4.png")).unwrap();
     assert!(after.width() < before.width() / 2 + 1 && after.height() < before.height() / 2 + 1);
