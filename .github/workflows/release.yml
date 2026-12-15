@@ -22,8 +22,27 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
+      # Only PR iterations reuse compilation output. Tag builds start clean.
+      - uses: actions/cache/restore@v4
+        if: github.event_name == 'pull_request'
+        id: cache
+        with:
+          path: |
+            target/release
+            target/aarch64-apple-darwin/release
+          key: mac-pr-${{ github.event.number }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Build and verify signed app and renderer
+        id: bundle
+        env:
+          CARGO_BUILD_JOBS: "3"
         run: bash scripts/bundle-mac.sh
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            target/release
+            target/aarch64-apple-darwin/release
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Package Apple Silicon app and standalone CLI
         run: bash scripts/release/package.sh
       - uses: actions/upload-artifact@v4
@@ -32,14 +51,19 @@ jobs:
           path: target/distribution/
           if-no-files-found: error
       - name: Capture the packaged app with an isolated sample library
-        if: github.event_name != 'push'
+        id: capture
+        if: "!cancelled() && github.event_name != 'push' && steps.bundle.outcome == 'success'"
         timeout-minutes: 4
         run: python3 scripts/release/screenshots.py
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'push'
+        if: "!cancelled() && steps.capture.outcome == 'success'"
         with:
           name: screenshots
-          path: target/shots/*.png
+          path: |
+            target/shots/gallery.png
+            target/shots/photo.png
+            target/shots/style.png
+            target/shots/series.jpg
           if-no-files-found: error
 
   draft:

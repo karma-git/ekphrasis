@@ -23,7 +23,7 @@ ditto "$bundle" "$dmg/Ekphrasis.app"
 ln -s /Applications "$dmg/Applications"
 cp "$bundle/Contents/MacOS/ekphrasis" "$cli/"
 for bin in "$dmg/Ekphrasis.app/Contents/MacOS/"{ekphrasis,ekphrasis-mac} "$cli/ekphrasis"; do
-  lipo -verify_arch arm64 "$bin"
+  lipo "$bin" -verify_arch arm64
   codesign --verify --strict "$bin"
 done
 codesign --verify --deep --strict "$dmg/Ekphrasis.app"

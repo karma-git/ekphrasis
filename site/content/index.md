@@ -40,14 +40,15 @@ The first row shows the originals. The second shows the same
 ## Local tools and AI edits
 
 Crop, light/color adjustments, recipe rendering, and downloaded ONNX models run on
-your computer. Features using Codex send the selected images and prompts through
-your installed Codex CLI and use your account's access and limits. Read
-[[privacy|Privacy and data]] before editing sensitive photos.
+your computer. Codex is the default AI provider. Choose a local vision model or
+a remote service in [[cli#ai-providers|provider settings]]. Review
+[[privacy|what each provider receives]] before editing sensitive photos.
 
 ## Current limits
 
-Ekphrasis is experimental. The native app targets Apple Silicon and macOS 13+;
-source-built bundles are locally signed, not Apple-notarized. Running jobs do not
-survive closing the application, and generative results may change fine details.
+Ekphrasis is experimental. The Mac app requires Apple Silicon and macOS 13+.
+The app has an ad-hoc signature and lacks Apple notarization. Individual jobs
+stop when you quit. Interrupted style batches can resume from **Styles → Batches**.
+Review generative results for changes to fine details.
 For help with the bundled recipe renderer, see
 [[installation#troubleshooting|installation troubleshooting]].

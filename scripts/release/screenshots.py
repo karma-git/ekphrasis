@@ -71,11 +71,16 @@ def main():
         save(profile / "support/settings.json", {"root": str(root)})
         prepare(root, BIN / "ekphrasis")
         shots = Path(temp) / "shots"
+        shots.mkdir()
+        frames = [f"{pid}@{n}" for n in (0, 1) for pid, _, _ in PHOTOS.values()]
+        subprocess.run([BIN / "ekphrasis", "--root", root, "contact-sheet",
+                        *frames, "--columns", "3", "-o", shots / "series.jpg"], check=True)
         env = dict(os.environ, EKPHRASIS_GUI_PROFILE=str(profile), EKPHRASIS_GUI_SHOTS=str(shots),
                    EKPHRASIS_GUI_THEME="dark", ICED_BACKEND="tiny-skia")
         subprocess.run([BIN / "ekphrasis-mac"], env=env, timeout=100, check=True)
         dest = TARGET / "shots"
         dest.mkdir(exist_ok=True)
+        shutil.copyfile(shots / "series.jpg", dest / "series.jpg")
         for screen in ("gallery", "photo", "style"):
             [capture] = shots.glob(f"*-{screen}.png")
             shutil.copyfile(capture, dest / f"{screen}.png")

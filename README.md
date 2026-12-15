@@ -21,8 +21,10 @@ There is no web UI or built-in HTTP server.
   automatic adjustments, and smart crop.
 - **Masks:** brush/eraser, person selection, local LaMa inpainting, and background
   removal, recoloring, or blur using downloaded ONNX models.
-- **Reusable styles:** compile an edit history or written brief into a recipe or
-  use generative processing; apply a style to a batch and optionally export a LUT.
+- **Reusable styles** let you save a recipe, import a 3D LUT, preview a few frames
+  and approve the rest of the batch. Resume interrupted batches after a restart.
+- **Library** imports can copy photos or reference them in place. Relink a moved
+  original and keep the edit history.
 - **Version history:** continue from an earlier version without overwriting the
   original. Export JPEG, WebP, or PNG separately.
 - **Mac workflow:** Russian/English UI, HEIC/HEIF import through macOS, and Instagram

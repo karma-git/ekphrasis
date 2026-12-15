@@ -74,7 +74,7 @@ For a local rehearsal, run `bash scripts/bundle-mac.sh` followed by
 `bash scripts/release/package.sh` in a fresh checkout. Check the Rust and native
 notices when updating dependencies, including the pinned ONNX Runtime release.
 With Python 3, `python3 scripts/release/screenshots.py` opens the packaged editor
-using a temporary profile and writes three sample captures to `target/shots/`.
+using a temporary profile and writes three sample captures and a before/after contact sheet to `target/shots/`.
 
 1. Confirm the green commit, matching Cargo and Info.plist versions, release notes
    and the checklist above. Push a version tag such as `v0.1.0-rc.1` for that commit.
