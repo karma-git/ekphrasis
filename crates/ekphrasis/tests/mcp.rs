@@ -277,6 +277,18 @@ async fn tools_through_rmcp_and_failed_calls_preserve_files() {
     .await;
     jpeg(&manual);
     payload(manual);
+    let scoped = payload(
+        call(
+            "apply_tools",
+            json!({"id":id,"ops":{"ops":[{"op":"bw","mask":"subject"}]}}),
+        )
+        .await,
+    );
+    let current = scoped["photo"]["current"].as_u64().unwrap() as usize;
+    assert_eq!(
+        scoped["photo"]["versions"][current]["recipe"]["ops"][0]["mask"],
+        "subject"
+    );
     payload(call("auto_adjust", json!({"id":id})).await);
     payload(call("smart_crop", json!({"id":id,"aspect":"1:1"})).await);
     let edit = payload(call("edit_photo", json!({"id":id,"prompt":"make warm","from":0})).await);

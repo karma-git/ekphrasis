@@ -39,6 +39,7 @@ pub async fn run(
     if path.symlink_metadata().is_ok() {
         return Err(Error::BadInput("output already exists".into()));
     }
+    let scratch = ekphrasis::service::recipe_timestamp(&dir);
     let mut request = Request::new(
         &dir,
         edit_prompt(
@@ -66,6 +67,7 @@ pub async fn run(
         if cancel.is_cancelled() {
             return Err(Error::Cancelled("Отменено".into()));
         }
+        let extra = ekphrasis::service::edit_metadata(&dir, &name, scratch);
         finish_edit(&run, &dir, &name, generated_dir().as_deref(), Some(&log))?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled("Отменено".into()));
@@ -83,7 +85,7 @@ pub async fn run(
                     run.last_message
                 },
                 seconds: started.elapsed().as_secs_f64().round_ties_even() as u64,
-                ..NewVersion::default()
+                extra,
             },
         )
     }

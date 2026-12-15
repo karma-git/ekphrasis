@@ -247,7 +247,10 @@ async fn recipe_script_applies_without_codex() {
     let item = &result.items[0];
     assert_eq!(item.status, "done", "{}", item.message);
     let meta = root.load_meta("0f1e2d3c4b5a").unwrap();
-    let file = &ek_core::store::current_version(&meta).unwrap().file;
+    let version = ek_core::store::current_version(&meta).unwrap();
+    assert_eq!(version.extra["recipe"]["version"], 3);
+    assert_eq!(version.extra["recipe"]["ops"][0]["op"], "bw");
+    let file = &version.file;
     let out = image::open(root.photo_dir("0f1e2d3c4b5a").unwrap().join(file))
         .unwrap()
         .to_rgb8();

@@ -1,5 +1,5 @@
 use ek_core::{Error, Result};
-use ek_imaging::ops::{parse_ops_str, Ops};
+use ek_imaging::ops::Ops;
 use ek_imaging::{export, smart, tools};
 use serde_json::json;
 use std::io::Write;
@@ -9,9 +9,25 @@ use crate::app::App;
 
 pub fn run(app: &App, out: &Out, cmd: ToolsCmd) -> Result<()> {
     match cmd {
+        ToolsCmd::Rerender { id, version, ops } => {
+            let replacement = ops.as_deref().map(serde_json::from_str).transpose()?;
+            let meta = ekphrasis::service::apply_recipe(
+                app,
+                &id,
+                tools::RecipeEdit::Replay {
+                    version,
+                    replacement: replacement.as_ref(),
+                },
+            )?;
+            out.print(|| format!("{} v{}", id, meta.current), || json!(meta));
+        }
         ToolsCmd::Apply { id, ops, from } => {
-            let ops = parse_ops_str(&ops)?;
-            let meta = tools::apply(&app.root, app.jobs.locks(), &id, from, &ops)?;
+            let raw = if ops.trim().is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str(&ops)?
+            };
+            let (meta, _) = ekphrasis::service::apply_operations(app, &id, from, &raw)?;
             let version = ek_core::store::current_version(&meta)?;
             out.print(
                 || {

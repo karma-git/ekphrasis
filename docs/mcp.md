@@ -85,7 +85,10 @@ version 0 and includes a JPEG in the response.
 {"id":"PHOTO_ID","from":0,"recipe":{"ops":[{"op":"adjust","exposure":0.2},{"op":"vignette","amount":-0.18}]},"preview":true}
 ```
 
-The local renderer records the recipe on a new version. Omit `from` to edit the
+The local renderer records the recipe on a new version. To refine it, read
+`recipe` and `parent` from that version in `show_photo`, then send the updated
+recipe with `from` set to the parent. The `ops` parameter on `apply_tools`
+also accepts the same recipe object. Omit `from` to edit the
 current version. Inline recipes accept 1–64 operations and cannot reference
 external LUT files. `apply_tools`, `auto_adjust` and `smart_crop` also accept
 `preview: true`. If preview encoding fails after the edit, the response includes

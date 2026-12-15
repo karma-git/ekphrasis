@@ -29,9 +29,11 @@ ekphrasis export PHOTO_ID --format webp --strip-metadata -o /absolute/path/share
 By default, export includes any imported EXIF, including GPS coordinates. Use
 `--strip-metadata` to remove EXIF. All formats retain the sRGB ICC profile.
 
-Masks are full-size grayscale images matching the source dimensions. Check the
-[tool operation parser](../crates/ek-imaging/src/ops.rs) before composing manual
-`--ops`: it is a different schema from a style recipe's `ops` array.
+Erase masks are full-size grayscale images matching the source dimensions.
+The `tools apply` command accepts a [recipe](recipes.md) with an `ops` array
+or a [manual controls object](../crates/ek-imaging/src/ops.rs). Use
+`tools rerender PHOTO_ID --version 1` to replay the saved recipe from its parent.
+Add `--ops` with a replacement recipe to revise the grade.
 
 ```sh
 ekphrasis styles create --name "Warm film" --from-photo PHOTO_ID
