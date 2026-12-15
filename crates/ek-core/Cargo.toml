@@ -14,3 +14,7 @@ uuid.workspace = true
 image.workspace = true
 fs2.workspace = true
 tokio.workspace = true
+moxcms = { version = "0.8", features = ["in_place"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kamadak-exif = "0.6"

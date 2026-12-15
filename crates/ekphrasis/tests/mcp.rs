@@ -359,3 +359,30 @@ async fn tools_through_rmcp_and_failed_calls_preserve_files() {
     client.cancel().await.unwrap();
     server_task.await.unwrap();
 }
+
+#[test]
+fn export_photo_strips_exif_on_request() {
+    use image::{ImageDecoder, ImageReader};
+    let root = fixture_root();
+    let output = test_root();
+    let app =
+        App::with_dependencies(Root::new(root.path()), Arc::new(Fake), Arc::new(Fake)).unwrap();
+    let pid = FIXTURE_PHOTOS[0];
+    let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x01\0\0\0\0\0\0\0";
+    std::fs::write(app.root.photo_dir(pid).unwrap().join("v0.exif"), exif).unwrap();
+    let server = McpServer::new(app);
+    for strip in [false, true] {
+        let path = output.path().join(format!("photo-{strip}.png"));
+        let mut args = json!({"id": pid, "format": "png", "out_path": path});
+        if strip {
+            args["strip_metadata"] = json!(true);
+        }
+        payload(server.call("export_photo", args));
+        let mut decoder = ImageReader::open(path).unwrap().into_decoder().unwrap();
+        assert_eq!(
+            decoder.exif_metadata().unwrap(),
+            (!strip).then(|| exif.to_vec())
+        );
+        assert!(decoder.icc_profile().unwrap().is_some());
+    }
+}

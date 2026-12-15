@@ -1222,6 +1222,8 @@ version = "0.1.0"
 dependencies = [
  "fs2",
  "image",
+ "kamadak-exif",
+ "moxcms",
  "serde",
  "serde_json",
  "serde_yaml",
