@@ -150,7 +150,9 @@ fn decode_heic(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
         || !bytes
             .get(8..32)
             .unwrap_or(&[])
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|brand| matches!(brand, b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1"))
     {
         return None;
