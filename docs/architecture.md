@@ -102,3 +102,6 @@ notarization are separate from normal Cargo tests.
 The `.kiro/specs/` directory contains historical planning documents. They include
 removed Python/HTTP architecture and old product names; they are not current API or
 setup documentation. See [the archive note](../.kiro/README.md).
+
+For the separate client and backend investigations, see
+[Google Antigravity feasibility](antigravity.md).
