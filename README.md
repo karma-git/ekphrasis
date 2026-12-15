@@ -8,8 +8,16 @@ branching version history.
 previously called Photo Codex.
 
 **Status:** experimental. The Mac app targets Apple Silicon and macOS 13+.
-Build from source; the bundle is locally signed and is not Apple-notarized.
+[Download the DMG or CLI](https://github.com/karma-git/ekphrasis/releases)
+and [verify the checksum before opening](docs/installation.md#download-for-apple-silicon).
+The app is ad-hoc signed and has no Apple notarization.
 There is no web UI or built-in HTTP server.
+
+![The Mac editor with a launch photo and four versions](site/content/screens/photo.png)
+
+The thumbnails show two branches from the original **v0**. The color edit
+**v1** and monochrome **v2** share the same starting point. Selecting **v1**
+and adding a vignette creates **v3** while keeping both earlier edits.
 
 ## What it does
 
@@ -19,8 +27,10 @@ There is no web UI or built-in HTTP server.
   automatic adjustments, and smart crop.
 - **Masks:** brush/eraser, person selection, local LaMa inpainting, and background
   removal, recoloring, or blur using downloaded ONNX models.
-- **Reusable styles:** compile an edit history or written brief into a recipe or
-  use generative processing; apply a style to a batch and optionally export a LUT.
+- **Reusable styles** let you save a recipe, import a 3D LUT, preview a few frames
+  and approve the rest of the batch. Resume interrupted batches after a restart.
+- **Library** imports can copy photos or reference them in place. Relink a moved
+  original and keep the edit history.
 - **Version history:** continue from an earlier version without overwriting the
   original. Export JPEG, WebP, or PNG separately.
 - **Mac workflow:** Russian/English UI, HEIC/HEIF import through macOS, and Instagram
@@ -31,6 +41,22 @@ Local tools work independently of AI. Codex CLI is the default for AI features.
 [Provider settings](docs/cli.md#ai-providers) let you use a local vision model or
 a direct multimodal API and choose a separate provider for generated images.
 Check account limits and [privacy](docs/privacy.md) before sending photos.
+
+## One recipe, three photos
+
+> Warm the highlights, keep the shadows blue and add a subtle film grain.
+
+Save the edit as **Dusk on film**. Compare the original with the reference
+and choose which photos to process. This example uses a local recipe, so
+you can try it without a Codex account.
+
+![Dusk on film with before and after previews and batch options](site/content/screens/style.png)
+
+The first row shows each original. The second shows the result of the same
+[example recipe](scripts/release/sample.json) on each image. The CLI
+`contact-sheet` command labels every frame with its photo ID and version.
+
+![Before and after the Dusk on film recipe](site/content/screens/series.jpg)
 
 ## Build and try it
 

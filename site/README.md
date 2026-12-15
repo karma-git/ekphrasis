@@ -10,6 +10,9 @@ This file is contributor documentation and is **not** included in the site.
 six explicitly approved guides from `docs/` into ignored `.content/`:
 `installation`, `user-guide`, `cli`, `mcp`, `recipes`, and `privacy`.
 
+Only the named images in `SCREENSHOTS` are copied from `content/screens/`.
+The output check verifies that these assets survived the build.
+
 This keeps a single source for user guides while excluding repository READMEs,
 contributor/agent instructions, architecture, release audits, and `.kiro` specs.
 Repository-relative links to code and license references become external GitHub

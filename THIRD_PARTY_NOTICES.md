@@ -48,3 +48,17 @@ Fixture images in `tests/fixtures/` and app artwork in
 The maintainer confirmed permission to publish these assets under MIT on 2026-11-30.
 This confirmation does not extend to user photos, downloaded weights, or future
 third-party sample images.
+
+
+## Documentation screenshots
+
+The Mac app displays a disposable library made by
+[`screenshots.py`](scripts/release/screenshots.py). The source photos come from
+[scikit-image 0.24.0](https://github.com/scikit-image/scikit-image/blob/v0.24.0/skimage/data/_fetchers.py).
+
+- **DSCOVR launch** by SpaceX, public domain.
+- **Coffee** by Rachel Michetti, courtesy of Pikolo Espresso Bar, CC0.
+- **Chelsea** by Stefan van der Walt, CC0.
+
+The example edits use the bundled Rust renderer. The downloaded originals are
+kept in a temporary directory during capture and excluded from the packages.

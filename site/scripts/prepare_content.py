@@ -7,6 +7,7 @@ import shutil
 SITE = Path(__file__).resolve().parents[1]
 REPO = SITE.parent
 GUIDES = ("installation", "user-guide", "cli", "mcp", "recipes", "privacy")
+SCREENSHOTS = ("photo.png", "style.png", "series.jpg")
 
 
 def stage():
@@ -35,11 +36,15 @@ def stage():
 
         text = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', link, text)
         (dest / f'{name}.md').write_text(f'---\ntitle: {title}\n---\n\n{text}')
-    expected = {'index.md', *(f'{name}.md' for name in GUIDES)}
+    # Stage only reviewed captures. Extra files beside them stay private.
+    (dest / 'screens').mkdir()
+    for name in SCREENSHOTS:
+        shutil.copyfile(SITE / 'content/screens' / name, dest / 'screens' / name)
+    expected = {'index.md', 'screens', *(f'{name}.md' for name in GUIDES)}
     actual = {file.name for file in dest.iterdir()}
     if actual != expected:
         raise SystemExit(f'Unexpected staged content: {actual ^ expected}')
-    print(f'Staged {len(expected)} user pages; all other repository files excluded.')
+    print(f'Staged {1+len(GUIDES)} user pages and {len(SCREENSHOTS)} screenshots.')
 
 
 if __name__ == '__main__':

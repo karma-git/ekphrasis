@@ -1,0 +1,15 @@
+Ekphrasis — Rust dependency notices
+Source archives for each listed version are available from https://crates.io.
+For MPL-2.0 components, the corresponding unmodified source is available at the
+versioned crate URL below. The Ekphrasis source tree includes Cargo.lock.
+
+{{#each licenses}}
+{{name}} ({{id}})
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}  https://crates.io/crates/{{crate.name}}/{{crate.version}}
+  {{#each crate.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}
