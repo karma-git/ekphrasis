@@ -265,3 +265,127 @@ impl ImageProvider for Api {
             .ok_or_else(|| Error::Provider("Provider returned no inline image".into()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    fn api(provider: Provider) -> Api {
+        Api {
+            provider,
+            model: "test".into(),
+            endpoint: Url::parse("https://example.invalid").unwrap(),
+            key: Some("example".into()),
+        }
+    }
+
+    #[test]
+    fn restricts_urls_and_separates_provider_credentials() {
+        for base in [
+            "file:///tmp/x",
+            "http://example.org",
+            "https://user:pass@example.org",
+            "https://example.org?q=x",
+            "https://example.org#fragment",
+        ] {
+            assert!(compatible_url(base).is_err());
+        }
+        assert_eq!(
+            compatible_url("http://[::1]:1000/v1").unwrap().path(),
+            "/v1/chat/completions"
+        );
+        for (provider, header) in [
+            (Provider::Gemini, "x-goog-api-key"),
+            (Provider::Anthropic, "x-api-key"),
+            (Provider::Openai, "authorization"),
+        ] {
+            let req = api(provider).post().unwrap().build().unwrap();
+            assert!(req.headers().contains_key(header));
+            assert!(!req.url().as_str().contains("example/"));
+        }
+    }
+
+    #[test]
+    fn structured_formats_round_trip_and_reject_partial_answers() {
+        let google = api(Provider::Gemini);
+        let body = google.content("grade".into(), vec![vec![1]], false);
+        assert_eq!(
+            body["contents"][0]["parts"][0]["inlineData"]["data"],
+            "AQ=="
+        );
+        let text = google.text(&json!({"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}));
+        assert_eq!(text.unwrap(), "ok");
+        let claude = api(Provider::Anthropic);
+        let body = claude.content("grade".into(), vec![vec![1]], false);
+        assert_eq!(body["messages"][0]["content"][0]["source"]["data"], "AQ==");
+        assert_eq!(
+            claude.text(&json!({"content":[{"text":"ok"}]})).unwrap(),
+            "ok"
+        );
+        assert!(claude
+            .text(&json!({"content":[{"text":"partial"}],"stop_reason":"max_tokens"}))
+            .is_err());
+        assert!(api(Provider::Openai)
+            .text(&json!({"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}))
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn image_adapters_send_multiple_inputs_and_require_inline_pixels() {
+        for (provider, response) in [
+            (
+                Provider::Gemini,
+                json!({"candidates":[{"content":{"parts":[{"text":"ok"},{"inlineData":{"data":"AQI="}}]}}]}),
+            ),
+            (Provider::Openai, json!({"data":[{"b64_json":"AQI="}]})),
+        ] {
+            let mut api = api(provider);
+            let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            api.endpoint = Url::parse(&format!("http://{}", server.local_addr().unwrap())).unwrap();
+            let mock = tokio::spawn(async move {
+                let (stream, _) = server.accept().await.unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut len = 0;
+                loop {
+                    let mut line = String::new();
+                    assert!(stream.read_line(&mut line).await.unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(size) = line.to_lowercase().strip_prefix("content-length:") {
+                        len = size.trim().parse().unwrap();
+                    }
+                }
+                let mut data = vec![0; len];
+                stream.read_exact(&mut data).await.unwrap();
+                let body = response.to_string();
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.get_mut().write_all(header.as_bytes()).await.unwrap();
+                data
+            });
+            let bytes = api
+                .edit("restore".into(), vec![vec![1], vec![2]])
+                .await
+                .unwrap();
+            assert_eq!(bytes, [1, 2]);
+            let sent = mock.await.unwrap();
+            if provider == Provider::Gemini {
+                let body: Value = serde_json::from_slice(&sent).unwrap();
+                assert_eq!(body["generationConfig"]["responseModalities"][1], "IMAGE");
+                assert_eq!(
+                    body["contents"][0]["parts"][1]["inlineData"]["data"],
+                    "Ag=="
+                );
+            } else {
+                let multipart = String::from_utf8_lossy(&sent);
+                assert!(multipart.contains("input0.png") && multipart.contains("input1.png"));
+                assert!(multipart.contains("restore"));
+            }
+        }
+    }
+}

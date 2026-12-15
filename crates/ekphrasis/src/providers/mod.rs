@@ -342,3 +342,94 @@ async fn run_structured(
         snapshot,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ek_core::{store::Root, testing::test_root};
+
+    struct FakeVision(&'static str);
+    impl VisionProvider for FakeVision {
+        async fn complete(&self, _: String, _: Vec<Vec<u8>>) -> Result<String> {
+            Ok(self.0.into())
+        }
+    }
+
+    struct FakeImage;
+    impl ImageProvider for FakeImage {
+        async fn edit(&self, _: String, images: Vec<Vec<u8>>) -> Result<Vec<u8>> {
+            Ok(images[0].clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn structured_provider_only_needs_text_and_qa_is_validated() {
+        let root = test_root();
+        let engine = ek_masks::runtime::OrtSegmenter::new(Root::new(root.path()));
+        let request = Request::new(root.path(), "Review".into(), vec![]);
+        let caption = run_structured(
+            &FakeVision("Caption"),
+            &request,
+            &Task::Caption,
+            vec![],
+            &engine,
+        )
+        .await
+        .unwrap();
+        assert_eq!(caption.0, "Caption");
+        for (message, valid) in [
+            (r#"{"score":7,"reason":"ok"}"#, true),
+            (r#"{"score":13,"reason":"ok"}"#, false),
+            ("bad", false),
+        ] {
+            let result =
+                run_structured(&FakeVision(message), &request, &Task::Qa, vec![], &engine).await;
+            assert_eq!(result.is_ok(), valid);
+        }
+    }
+
+    #[tokio::test]
+    async fn generative_backend_rejects_bad_pixels_and_cannot_overwrite_outputs() {
+        let root = test_root();
+        let request = Request::new(root.path(), String::new(), vec![]);
+        let task = Task::Inpaint {
+            instruction: "repair".into(),
+        };
+        let path = root.path().join("fill_out.png");
+        assert!(run_image(&FakeImage, &request, &task, vec![vec![1]])
+            .await
+            .is_err());
+        assert!(!path.exists());
+        let mut bytes = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(7, 5)
+            .write_to(&mut bytes, ImageFormat::Png)
+            .unwrap();
+        let input = vec![bytes.into_inner()];
+        run_image(&FakeImage, &request, &task, input.clone())
+            .await
+            .unwrap();
+        assert_eq!(image::image_dimensions(&path).unwrap(), (7, 5));
+        assert!(run_image(&FakeImage, &request, &task, input).await.is_err());
+    }
+
+    #[test]
+    fn independent_roles_do_not_fall_back_to_codex() {
+        let config = Config {
+            vision: Provider::Codex,
+            image: Provider::Antigravity,
+            image_edits: true,
+        };
+        let capabilities = config.capabilities(true);
+        assert!(capabilities.supports_recipes);
+        assert!(!capabilities.supports_image_gen && !capabilities.supports_edits);
+        assert!(config
+            .validate(Role::Edit, true)
+            .unwrap_err()
+            .to_string()
+            .contains("Antigravity"));
+        for provider in Provider::VISION {
+            let name = serde_json::to_value(provider).unwrap();
+            assert_eq!(name.as_str().unwrap(), provider.to_string());
+        }
+    }
+}

@@ -21,7 +21,7 @@ the original is offline. Removing a reference from the library leaves its
 original on disk.
 
 Each photo has an ID, an imported original (`v0`), metadata, and a tree of derived
-versions. Continue from any version to make a new branch. An AI edit receives only
+versions. Continue from any version to make a new branch. Codex receives only
 that branch's prompt history. While a photo is processing, deletion and changes to
 its current version are refused. Export preserves the version tree.
 
@@ -40,12 +40,13 @@ name. The LUT should use a 3D grid of 2 to 256 samples per axis and a normalized
 
 ## Edit with words
 
-Select a photo/version, describe the change, and start the edit. Ekphrasis runs Codex
+Select a photo/version, describe the change, and start the edit. By default Ekphrasis runs Codex
 as a subprocess and displays its event log. Codex can generate an image or write a
 recipe that the Rust renderer executes for precise adjustments. A completed result
 becomes a new version. Keep the app open until the job finishes.
 
-Prompts and images used by these features are sent through Codex. See
+Choose [AI providers](cli.md#ai-providers) for vision and image editing in
+Settings. The chosen services receive prompts and images. See
 [privacy and data](privacy.md) before editing sensitive images.
 
 ## Local tools
@@ -65,7 +66,7 @@ Paint a mask with the brush, erase unwanted strokes, and undo with the undo butt
 Ctrl+Z. Person detection can select bystanders; the largest person is initially
 protected. Click detected people to change selection.
 
-Choose LaMa for local inpainting or Codex for generative filling with an optional
+Choose LaMa for local inpainting or your image provider for generative filling with an optional
 hint. Only the masked region is composited back, with edge blending. Background
 operations use a subject mask to produce transparency, a solid color, or blur.
 Use PNG export to retain transparency. Local processing still needs its models to
@@ -77,13 +78,13 @@ be downloaded once.
 it. Presets insert text into photo-edit and new-style forms.
 
 Save a photo's current branch as a style, or create one from written steps. A style
-keeps a brief and, when available, reference before/after images. Compilation uses
-Codex to choose a local recipe or a generative workflow. You can change the mode and
+keeps a brief and, when available, reference before/after images. Codex can choose a local recipe or a generative workflow. Direct vision providers
+compile a local recipe. You can change the mode and
 recompile. See [recipes](recipes.md) for the operation format.
 
 Apply a style to selected or newly imported photos. “From original” starts at v0.
 Otherwise each photo starts from the version selected when the batch was created.
-Generative batches permit up to two concurrent Codex runs.
+Generative batches permit up to two concurrent AI requests.
 
 For four or more photos, choose **Test batch first**. The app selects three to five
 frames with different brightness, tonal distributions and aspect ratios. Only these
@@ -105,7 +106,7 @@ restore its previous selection before retrying or start a new batch.
 
 A compiled recipe can have a baked color LUT. LUTs omit spatial operations such as
 crop, blur, grain, and vignette. Optional Lab color harmonization pulls a generative
-result toward its reference. Optional QA asks Codex to score results and retry; it
+result toward its reference. Optional QA asks the vision provider to score results and guide retries. It
 adds time and account usage and does not guarantee correctness.
 
 ## Export and Instagram drafts
@@ -122,6 +123,6 @@ in the Mac export dialog, pass `--strip-metadata` on the CLI, or set
 For EXIF too large for JPEG, choose PNG, WebP or remove EXIF.
 
 On Mac, select gallery photos and choose the Instagram post action. Arrange square
-or 4:5 frames and write a caption, optionally with Codex. Save drafts in
+or 4:5 frames and write a caption, optionally with the vision provider. Save drafts in
 `<library>/instagram/`. Export creates a new folder containing numbered JPEGs at
 1080×1080 or 1080×1350, `caption.txt`, and `post.json`. The post JPEGs always omit EXIF. Upload to Instagram manually.

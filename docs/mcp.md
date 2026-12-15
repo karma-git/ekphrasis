@@ -35,11 +35,11 @@ For a workflow guide, see the [agent skill](../skills/ekphrasis/SKILL.md) and
 | `analyze_photo` | Read exposure, color and sharpness metrics | `id` |
 | `contact_sheet` | Return a labeled JPEG grid | `frames` array |
 | `apply_recipe` | Apply an ordered recipe locally | `id`, `recipe` object |
-| `edit_photo` | Start a Codex edit | `id`, `prompt` |
+| `edit_photo` | Start an AI edit | `id`, `prompt` |
 | `apply_tools` | Apply local adjustments | `id`, `ops` object |
 | `auto_adjust` | Automatic local adjustments | `id` |
 | `smart_crop` | Find/apply crop | `id`, `aspect` such as `4:5` |
-| `erase` | Start masked fill | `id`, absolute `mask_path`, `engine` (`lama`/`codex`) |
+| `erase` | Start masked fill | `id`, absolute `mask_path`, `engine` (`lama`/`codex`/`provider`) |
 | `remove_background` | Start background operation | `id`, `mode` (`transparent`/`color`/`blur`) |
 | `export_photo` | Export a version | `id`, `format`, absolute `out_path` |
 | `list_styles` | List saved styles | — |
@@ -137,3 +137,8 @@ with status `error` to run only the failed items. Completed photos survive cance
 Connect only trusted clients. Tools can read files, write exports, modify the
 library and start AI jobs. Clients receive requested previews and contact sheets
 and may forward them to their own providers. See [privacy](privacy.md).
+
+Configure the [AI providers](cli.md#ai-providers) in the server's environment.
+The `provider` erase engine uses the selected image provider. `codex` is
+accepted only when Codex is selected. Client configuration and server-side
+AI authentication are independent.
