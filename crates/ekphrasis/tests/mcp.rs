@@ -73,7 +73,7 @@ fn payload(result: rmcp::model::CallToolResult) -> Value {
 }
 
 #[tokio::test]
-async fn all_thirteen_tools_through_rmcp_and_failed_calls_preserve_files() {
+async fn tools_through_rmcp_and_failed_calls_preserve_files() {
     let root = fixture_root();
     let output = test_root();
     let app =
@@ -91,7 +91,9 @@ async fn all_thirteen_tools_through_rmcp_and_failed_calls_preserve_files() {
     });
     let client = ().serve(client_io).await.unwrap();
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 13);
+    for name in ["apply_style", "list_batches", "batch_control", "job_status"] {
+        assert!(tools.iter().any(|t| t.name == name));
+    }
     assert!(!tools.iter().any(|t| t.name.contains("delete")));
     let call = |name: &'static str, args: Value| {
         let client = &client;
@@ -209,4 +211,48 @@ async fn all_thirteen_tools_through_rmcp_and_failed_calls_preserve_files() {
     }
     client.cancel().await.unwrap();
     server_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn mcp_can_review_and_control_saved_batches_after_restart() {
+    let root = fixture_root();
+    let open = || {
+        McpServer::new(
+            App::with_dependencies(Root::new(root.path()), Arc::new(Fake), Arc::new(Fake)).unwrap(),
+        )
+    };
+    let server = open();
+    let job = payload(server.call(
+        "apply_style",
+        json!({
+            "style_id":FIXTURE_STYLE, "ids":FIXTURE_PHOTOS, "test_first":true
+        }),
+    ));
+    let wait = |server: McpServer| {
+        let job = job.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let result = payload(server.call("job_status", job.clone()));
+                    if result["status"] != "running" {
+                        return result;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let review = wait(server).await;
+    assert_eq!(review["status"], "review");
+    assert_eq!(review["result"]["items"][0]["sample"], true);
+    let server = open();
+    let batches = payload(server.call("list_batches", json!({})));
+    assert_eq!(batches[0]["job_id"], job["job_id"]);
+    payload(server.call(
+        "batch_control",
+        json!({"job_id":job["job_id"], "action":"approve"}),
+    ));
+    assert_eq!(wait(server).await["status"], "done");
 }

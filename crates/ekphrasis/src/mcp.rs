@@ -36,6 +36,8 @@ struct Args {
     ids: Option<Vec<String>>,
     from_original: Option<bool>,
     job_id: Option<String>,
+    action: Option<ek_styles::batches::Action>,
+    test_first: Option<bool>,
 }
 fn required<T>(v: Option<T>, name: &str) -> Result<T> {
     v.ok_or_else(|| Error::BadInput(format!("missing {name}")))
@@ -172,12 +174,26 @@ impl McpServer {
             }
             "export_photo" => self.export(a),
             "apply_style" => {
-                let batch = app.batches.start(
+                let batch = app.batches.start_with_test(
                     &required(a.style_id, "style_id")?,
                     &required(a.ids, "ids")?,
                     a.from_original.unwrap_or(false),
+                    a.test_first.unwrap_or(false),
                 )?;
                 Ok(json!({"job_id":format!("batch:{}",batch.lock().unwrap().id)}))
+            }
+            "list_batches" => Ok(json!(app.batches.list().iter().map(|b| json!({
+                "job_id":format!("batch:{}",b.id), "style_id":b.style_id, "style_name":b.style_name,
+                "status":b.status(), "created":b.created, "total":b.items.len(),
+                "completed":b.items.iter().filter(|item|item.status=="done").count()
+            })).collect::<Vec<_>>())),
+            "batch_control" => {
+                let id = required(a.job_id, "job_id")?;
+                let bid = id
+                    .strip_prefix("batch:")
+                    .ok_or_else(|| Error::BadInput("expected batch job_id".into()))?;
+                app.batches.control(bid, required(a.action, "action")?)?;
+                Ok(json!({"job_id":id}))
             }
             "job_status" => {
                 let id = required(a.job_id, "job_id")?;
@@ -222,13 +238,7 @@ impl McpServer {
                     for item in &mut batch.items {
                         item.log.clear();
                     }
-                    let status = if !batch.done {
-                        "running"
-                    } else if batch.items.iter().any(|i| i.status == "error") {
-                        "error"
-                    } else {
-                        "done"
-                    };
+                    let status = batch.status();
                     Ok(json!({"status":status,"log":log,"result":batch}))
                 } else {
                     Err(Error::BadInput("bad job_id".into()))
@@ -299,7 +309,9 @@ impl McpServer {
 pub fn definitions() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let integer = json!({"type":"integer","minimum":0});
-    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
+    let mut fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
+    fields["action"] = json!({"enum":["pause","resume","cancel","approve","rollback","retry"]});
+    fields["test_first"] = json!({"type":"boolean"});
     [
         ("list_photos","List photos and version trees","",""),
         ("show_photo","Show a photo and its branch history","id","id"),
@@ -312,7 +324,9 @@ pub fn definitions() -> Vec<Tool> {
         ("remove_background","Replace or remove background; poll job_status","id mode color blur from","id mode"),
         ("export_photo","Export outside app root; absolute out_path; overwrite defaults false","id version format quality max_side out_path overwrite","id format out_path"),
         ("list_styles","List available styles","",""),
-        ("apply_style","Start a style batch; poll job_status","style_id ids from_original","style_id ids"),
+        ("apply_style","Start a style batch. Set test_first for a sample review before approval. Poll job_status","style_id ids from_original test_first","style_id ids"),
+        ("list_batches","List saved batches including interrupted work","",""),
+        ("batch_control","Pause, resume, cancel, retry failed items, approve test results or roll back test versions","job_id action","job_id action"),
         ("job_status","Read job status, result and last 50 log lines","job_id","job_id"),
     ].into_iter().map(|(name,description,keys,required)| {
         let properties: serde_json::Map<String,Value> = keys.split_whitespace().map(|key|(key.into(),fields[key].clone())).collect();

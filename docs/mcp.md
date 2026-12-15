@@ -34,6 +34,8 @@ its MCP connection after changing paths.
 | `export_photo` | Export a version | `id`, `format`, absolute `out_path` |
 | `list_styles` | List saved styles | — |
 | `apply_style` | Start a batch | `style_id`, `ids` array |
+| `list_batches` | List saved batch IDs and progress | — |
+| `batch_control` | Manage a batch | `job_id`, `action` |
 | `job_status` | Poll status and recent log | `job_id` |
 
 Optional arguments and their schemas are returned by MCP tool discovery and defined
@@ -42,9 +44,26 @@ version with `from`; export uses `version`. Export refuses paths inside the libr
 and refuses symlink targets. Existing files require explicit `overwrite: true`.
 
 Long-running tools return a `job_id`, such as `photo:PHOTO_ID` or `batch:BATCH_ID`.
-Poll `job_status` on the same live server process for `status`, `result`, `message`,
-and the last 50 log lines. Jobs are not durable across restarts. There are no tools
-for deleting photos, creating styles, or compiling styles; use the app or CLI.
+Poll `job_status` for `status`, `result`, and the last 50 log lines. Single-photo
+jobs require the same live server process. Batches persist across restarts.
+There is no tool for deleting photos.
+
+## Batch workflow
+
+1. Use `list_photos` to select IDs, optionally filtering for `"flag": "pick"`.
+   Pass `"test_first": true` to `apply_style` to process a diverse sample first.
+   Omitting this argument starts the full batch immediately.
+2. Poll `job_status` until `review`. Inspect the result items with `sample: true`.
+   Each item has a photo ID (`pid`), a base version (`base`) and an output version
+   (`n`) on success. Use `batch_control` with `action: "retry"` to repeat failures.
+3. After review, call `batch_control` with the returned `job_id` and `action: "approve"`
+   to run the remainder or `"rollback"` to restore the previous selections.
+   Rollback preserves the version tree.
+
+Use `pause` or `cancel` on the server running the batch. Pause drains active work.
+After a restart, find the `job_id` via `list_batches` and send `resume` for a
+`paused` batch. A `review` still requires approval. Use `retry` for a batch
+with status `error` to run only the failed items. Completed photos survive cancellation.
 
 Only connect trusted clients: tools can read supplied import paths, write exports,
 modify library contents, and invoke Codex with selected images.

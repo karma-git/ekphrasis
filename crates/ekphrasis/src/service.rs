@@ -224,7 +224,10 @@ pub fn apply_style(
             batch_id: None,
         });
     }
-    let batch = app.batches.start(sid, &pids, from_original)?;
+    // Gallery and style editor test larger series before committing the rest.
+    let batch = app
+        .batches
+        .start_with_test(sid, &pids, from_original, pids.len() > 3)?;
     let batch_id = Some(batch.lock().unwrap().id.clone());
     Ok(StyleApplied { results, batch_id })
 }

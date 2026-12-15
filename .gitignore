@@ -1,6 +1,7 @@
 # runtime data: user photos, styles with reference images, downloaded models
 data/
 styles/
+/batches/
 models/
 _fill/
 

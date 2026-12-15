@@ -38,6 +38,7 @@ pub enum Route {
     Photo(String),
     Styles,
     Style(String),
+    Tweak(String, Vec<String>, bool),
     Batch(String),
     Settings,
 }
@@ -326,6 +327,11 @@ impl State {
             }
             Route::Style(sid) => {
                 let (s, t) = StyleScreen::new(&ctx, sid);
+                (Screen::Style(Box::new(s)), t)
+            }
+            Route::Tweak(sid, ids, from_original) => {
+                let (mut s, t) = StyleScreen::new(&ctx, sid);
+                s.tweak_batch(ids, from_original);
                 (Screen::Style(Box::new(s)), t)
             }
             Route::Batch(bid) => {

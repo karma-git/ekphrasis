@@ -89,8 +89,9 @@ are excluded from its build.
 
 ## Limits
 
-Jobs and batches are in memory and do not survive process exit. One photo can have
-one running edit; different photos can run concurrently. Generative results are
+Individual jobs stop at process exit. Style batches save progress in the library.
+Resume interrupted batches from **Styles → Batches** or MCP. Each photo allows one
+running edit. Different photos can run concurrently. Generative results are
 nondeterministic and can alter small details or text. Local models require a first
 network download and can take time to initialize. Keep backups of valuable photos.
 
