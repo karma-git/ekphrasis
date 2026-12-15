@@ -278,6 +278,14 @@ impl CodexRunner for ProcessRunner {
     }
 }
 
+/// The executable is one shell argument, even after moving the app to a
+/// directory with spaces, quotes or shell metacharacters.
+pub fn renderer_arg(path: &Path) -> String {
+    shlex::try_quote(&path.to_string_lossy())
+        .expect("executable paths cannot contain NUL")
+        .into_owned()
+}
+
 pub fn edit_prompt(
     src: &str,
     out: &str,
@@ -297,7 +305,7 @@ pub fn edit_prompt(
                 .join("\n")
         )
     };
-    let bin = renderer.map_or_else(|| "unavailable".into(), |p| p.display().to_string());
+    let bin = renderer.map_or_else(|| "unavailable".into(), renderer_arg);
     let ops = edit_ops();
     let mut prompt = format_prompt(
         prompts::EDIT_TEMPLATE,

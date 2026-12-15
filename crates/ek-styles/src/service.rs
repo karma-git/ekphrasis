@@ -1,5 +1,5 @@
 use ek_codex::prompts::{COMPILE_TEMPLATE, RECIPE_OPS};
-use ek_codex::runner::{format_prompt, CodexRunner, Log, Request};
+use ek_codex::runner::{format_prompt, renderer_arg, CodexRunner, Log, Request};
 use ek_core::meta::{Extra, StyleMeta};
 use ek_core::store::{branch_history, current_version, new_id, now, Root};
 use ek_core::{Error, Result};
@@ -542,7 +542,7 @@ impl Styles {
                     "Test it with `{} style-render style.json {test_in} style_test.png{compare}` \
                      (it prints the size{}) and iterate on the numbers until the result matches the \
                      target look closely.",
-                    bin.display(),
+                    renderer_arg(bin),
                     if reference.is_some() {
                         " and the mean absolute difference to the reference, 0..255"
                     } else {

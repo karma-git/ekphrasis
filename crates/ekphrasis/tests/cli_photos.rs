@@ -114,8 +114,9 @@ fn doctor_reports_checks() {
         .collect();
     assert_eq!(
         names,
-        ["codex", "detector", "people", "subject", "lama", "data"]
+        ["codex", "renderer", "detector", "people", "subject", "lama", "data"]
     );
+    assert_eq!(checks[1]["ok"], true);
     let data = checks
         .as_array()
         .unwrap()

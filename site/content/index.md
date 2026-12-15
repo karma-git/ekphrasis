@@ -38,5 +38,5 @@ your installed Codex CLI and use your account's access and limits. Read
 Ekphrasis is experimental. The native app targets Apple Silicon and macOS 13+;
 source-built bundles are locally signed, not Apple-notarized. Running jobs do not
 survive closing the application, and generative results may change fine details.
-See [[installation#troubleshooting|installation troubleshooting]] for the current
-Mac recipe-renderer limitation.
+For help with the bundled recipe renderer, see
+[[installation#troubleshooting|installation troubleshooting]].

@@ -172,3 +172,17 @@ fn prompt_limits_history_and_uses_recipes_instead_of_code() {
     assert!(prompt.contains(r#"{"ops": [ ... ]}"#));
     assert!(!prompt.to_lowercase().contains("pillow"));
 }
+
+#[test]
+fn edit_prompt_treats_the_renderer_path_as_a_single_argument() {
+    let path = "/Sam's $Photos/Ekphrasis.app/Contents/MacOS/ekphrasis";
+    let prompt = edit_prompt("s.png", "o.png", "r", &[], Some(Path::new(path)));
+    let command = prompt
+        .split('`')
+        .find(|s| s.contains(" style-render "))
+        .unwrap();
+    assert_eq!(
+        shlex::split(command).unwrap(),
+        [path, "style-render", "_recipe.json", "s.png", "o.png"]
+    );
+}
