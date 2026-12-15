@@ -40,6 +40,8 @@ Optional arguments and their schemas are returned by MCP tool discovery and defi
 in [`mcp.rs`](../crates/ekphrasis/src/mcp.rs). Editing tools can select a base
 version with `from`; export uses `version`. Export refuses paths inside the library
 and refuses symlink targets. Existing files require explicit `overwrite: true`.
+By default `export_photo` includes imported EXIF, which can contain GPS data.
+Set `strip_metadata` to `true` to omit EXIF and retain the sRGB ICC profile.
 
 Long-running tools return a `job_id`, such as `photo:PHOTO_ID` or `batch:BATCH_ID`.
 Poll `job_status` on the same live server process for `status`, `result`, `message`,

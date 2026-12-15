@@ -156,3 +156,75 @@ fn exports_each_format_without_creating_versions() {
     }
     assert_eq!(Root::new(t.path()).load_meta(PID).unwrap().current, 3);
 }
+
+#[test]
+fn edited_photo_exports_keep_normalized_exif_unless_stripped_and_always_tag_srgb() {
+    use image::{
+        codecs::png::PngEncoder, metadata::Orientation, ImageDecoder, ImageEncoder, ImageReader,
+    };
+    use std::io::Cursor;
+    let t = fixture_root();
+    let root = Root::new(t.path());
+
+    // Little-endian TIFF. Camera Make at offset 38 and orientation 6.
+    // The odd payload size exercises WebP's required padding.
+    let mut exif = b"II*\0\x08\0\0\0\x02\0\x0f\x01\x02\0\x07\0\0\0\x26\0\0\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0Camera\0".to_vec();
+    let mut buf = Vec::new();
+    let mut encoder = PngEncoder::new(&mut buf);
+    encoder.set_exif_metadata(exif.clone()).unwrap();
+    encoder
+        .write_image(&[50; 12 * 8 * 4], 12, 8, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    let pid = root
+        .import_upload(buf.as_slice(), Some("camera.png"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(root.load_meta(&pid).unwrap().size, (8, 12));
+    assert_eq!(
+        Orientation::remove_from_exif_chunk(&mut exif),
+        Some(Orientation::Rotate90)
+    );
+    assert_eq!(root.photo_exif(&pid).unwrap().as_ref(), Some(&exif));
+    cmd(&t)
+        .args(["tools", "apply", &pid, "--ops", r#"{"flip_h":true}"#])
+        .assert()
+        .success();
+    let before = root.load_meta(&pid).unwrap();
+    assert_eq!(before.current, 1);
+    for format in ["jpeg", "webp", "png"] {
+        for strip in [false, true] {
+            let path = t.path().join(format!("out-{strip}.{format}"));
+            let mut export = cmd(&t);
+            export
+                .args(["export", &pid, "--format", format, "--max-side", "6", "-o"])
+                .arg(&path);
+            if strip {
+                export.arg("--strip-metadata");
+            }
+            export.assert().success();
+            let bytes = std::fs::read(path).unwrap();
+            let mut d = ImageReader::new(Cursor::new(&bytes))
+                .with_guessed_format()
+                .unwrap()
+                .into_decoder()
+                .unwrap();
+            assert_eq!(d.dimensions(), (4, 6));
+            let icc = d.icc_profile().unwrap().unwrap();
+            assert_eq!(&icc[36..40], b"acsp");
+            let expected = ek_core::upload::srgb_profile().unwrap();
+            // The profile creation timestamp in bytes 24..36 can vary between processes.
+            assert_eq!(icc[36..], expected[36..]);
+            assert_eq!(
+                d.exif_metadata().unwrap().as_ref(),
+                (!strip).then_some(&exif)
+            );
+            let reimported = ek_core::upload::decode_for_import(&bytes, 24).unwrap();
+            assert_eq!(reimported.exif.as_ref(), (!strip).then_some(&exif));
+            if format != "jpeg" {
+                assert_eq!(reimported.image.to_rgba8().get_pixel(0, 0)[3], 50);
+            }
+        }
+    }
+    assert_eq!(root.load_meta(&pid).unwrap(), before);
+    assert_eq!(root.photo_exif(&pid).unwrap(), Some(exif));
+}

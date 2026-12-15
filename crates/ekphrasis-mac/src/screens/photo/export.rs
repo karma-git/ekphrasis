@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use ekphrasis::service::{self, Format};
-use iced::widget::{button, column, pick_list, row, text, text_input};
+use ekphrasis::service::{self, ExportOptions, Format};
+use iced::widget::{button, checkbox, column, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Task};
 
 use super::{Msg as PhotoMsg, PhotoScreen};
@@ -47,6 +47,7 @@ pub enum Msg {
     Format(Fmt),
     Quality(String),
     MaxSide(String),
+    StripMetadata(bool),
     Save,
     Saved(Res<Option<PathBuf>>),
     Reveal,
@@ -57,6 +58,7 @@ pub struct Export {
     pub fmt: Fmt,
     pub quality: String,
     pub max_side: String,
+    pub strip_metadata: bool,
     pub error: Option<String>,
     pub saving: bool,
 }
@@ -67,6 +69,7 @@ impl Default for Export {
             fmt: Fmt::Jpeg,
             quality: "92".into(),
             max_side: String::new(),
+            strip_metadata: false,
             error: None,
             saving: false,
         }
@@ -128,6 +131,7 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
                 Msg::Format(f) => form.fmt = f,
                 Msg::Quality(q) => form.quality = q,
                 Msg::MaxSide(s) => form.max_side = s,
+                Msg::StripMetadata(strip) => form.strip_metadata = strip,
                 Msg::Save => {
                     let (q, side) = match parse(form) {
                         Ok(v) => v,
@@ -138,11 +142,16 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
                     };
                     form.error = None;
                     form.saving = true;
-                    let (app, pid, n, fmt) =
-                        (ctx.app.clone(), screen.pid.clone(), screen.shown, form.fmt);
-                    return Task::perform(save(app, pid, n, fmt.format(), q, side), move |r| {
-                        wrap(Msg::Saved(r))
-                    });
+                    let options = ExportOptions {
+                        format: form.fmt.format(),
+                        quality: q,
+                        max_side: side,
+                        strip_metadata: form.strip_metadata,
+                    };
+                    return Task::perform(
+                        save(ctx.app.clone(), screen.pid.clone(), screen.shown, options),
+                        move |r| wrap(Msg::Saved(r)),
+                    );
                 }
                 Msg::Saved(Ok(Some(path))) => {
                     screen.export = None;
@@ -168,11 +177,9 @@ async fn save(
     app: ekphrasis::app::App,
     pid: String,
     n: u32,
-    format: Format,
-    quality: u8,
-    side: Option<u32>,
+    options: ExportOptions,
 ) -> Res<Option<PathBuf>> {
-    save_with_dialog(app, pid, n, format, quality, side, |name| async move {
+    save_with_dialog(app, pid, n, options, |name| async move {
         rfd::AsyncFileDialog::new()
             .set_title(crate::i18n::tr("Экспорт"))
             .set_file_name(name)
@@ -187,9 +194,7 @@ async fn save_with_dialog<F, Fut>(
     app: ekphrasis::app::App,
     pid: String,
     n: u32,
-    format: Format,
-    quality: u8,
-    side: Option<u32>,
+    options: ExportOptions,
     choose: F,
 ) -> Res<Option<PathBuf>>
 where
@@ -198,7 +203,7 @@ where
 {
     let out = blocking({
         let app = app.clone();
-        move || service::export(&app, &pid, n, format, quality, side)
+        move || service::export_photo(&app, &pid, Some(n), options)
     })
     .await?;
     let Some(path) = choose(out.filename).await else {
@@ -242,6 +247,15 @@ pub fn view(form: &Export, shown: u32) -> Element<'_, Message> {
                 .width(120)
         ]
         .align_y(Alignment::Center),
+        checkbox(form.strip_metadata)
+            .style(theme::checkbox)
+            .label(crate::i18n::choose(
+                "Удалить EXIF (включая GPS и данные камеры)",
+                "Remove EXIF (including GPS and camera data)"
+            ))
+            .on_toggle_maybe(
+                (!form.saving).then_some(move |value| wrap(Msg::StripMetadata(value)))
+            ),
         text(crate::i18n::tr("Версия в дереве не меняется."))
             .size(12.0)
             .style(muted),
@@ -303,9 +317,12 @@ mod tests {
                 ctx.app.clone(),
                 PID.into(),
                 3,
-                fmt.format(),
-                80,
-                None,
+                ExportOptions {
+                    format: fmt.format(),
+                    quality: 80,
+                    max_side: None,
+                    strip_metadata: false,
+                },
                 move |name| async move {
                     assert!(name.ends_with(fmt.format().extension()));
                     Some(chosen)

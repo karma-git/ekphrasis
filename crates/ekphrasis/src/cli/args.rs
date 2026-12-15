@@ -131,6 +131,9 @@ pub struct ExportArgs {
     pub quality: u8,
     #[arg(long)]
     pub max_side: Option<u32>,
+    /// Remove EXIF (including GPS and camera data). Keep the sRGB profile.
+    #[arg(long)]
+    pub strip_metadata: bool,
     #[arg(short = 'o', long = "output")]
     pub output: PathBuf,
 }
