@@ -7,13 +7,17 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Task};
 
 use crate::app::{Message, Route};
-use crate::ctx::{blocking, Ctx, Res, NO_CODEX};
+use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::{kind_label, muted};
 use crate::theme;
 
+type Library = (Vec<StyleMeta>, Vec<(String, String)>);
+
 #[derive(Debug, Clone)]
 pub enum Msg {
-    Loaded(Res<Vec<StyleMeta>>),
+    ImportLut,
+    Imported(Res<Option<String>>),
+    Loaded(Res<Library>),
     Name(String),
     Steps(text_editor::Action),
     Preset(String, String),
@@ -27,6 +31,7 @@ fn wrap(m: Msg) -> Message {
 
 pub struct StylesScreen {
     pub styles: Vec<StyleMeta>,
+    batches: Vec<(String, String)>,
     name: String,
     steps: text_editor::Content,
     presets: Vec<(String, String)>,
@@ -46,6 +51,7 @@ impl StylesScreen {
     pub fn new(ctx: &Ctx) -> (Self, Task<Message>) {
         let s = Self {
             styles: vec![],
+            batches: vec![],
             name: String::new(),
             steps: text_editor::Content::new(),
             presets: ctx.app.root.presets(),
@@ -56,15 +62,35 @@ impl StylesScreen {
 
     pub fn load(ctx: &Ctx) -> Task<Message> {
         let app = ctx.app.clone();
-        Task::perform(blocking(move || app.root.list_styles()), |r| {
-            wrap(Msg::Loaded(r))
-        })
+        Task::perform(
+            blocking(move || {
+                let batches = app
+                    .batches
+                    .list()
+                    .into_iter()
+                    .map(|b| {
+                        let count = b.items.iter().filter(|i| i.status == "done").count();
+                        let title = format!(
+                            "{} · {count}/{} · {} · {}",
+                            b.style_name,
+                            b.items.len(),
+                            super::batch::label(&b),
+                            b.id
+                        );
+                        (b.id, title)
+                    })
+                    .collect();
+                Ok((app.root.list_styles()?, batches))
+            }),
+            |r| wrap(Msg::Loaded(r)),
+        )
     }
 
     pub fn update(&mut self, ctx: &Ctx, msg: Msg) -> Task<Message> {
         match msg {
-            Msg::Loaded(Ok(s)) => {
-                self.styles = s;
+            Msg::Loaded(Ok((styles, batches))) => {
+                self.styles = styles;
+                self.batches = batches;
                 Task::none()
             }
             Msg::Loaded(Err(e)) => Task::done(Message::error(e)),
@@ -81,9 +107,32 @@ impl StylesScreen {
                 self.steps = text_editor::Content::with_text(&body);
                 Task::none()
             }
+            Msg::ImportLut => {
+                let app = ctx.app.clone();
+                Task::perform(
+                    async move {
+                        let Some(file) = rfd::AsyncFileDialog::new()
+                            .add_filter("3D LUT", &["cube"])
+                            .pick_file()
+                            .await
+                        else {
+                            return Ok(None);
+                        };
+                        let path = file.path().to_owned();
+                        blocking(move || app.styles.import_lut(&path, None).map(|s| Some(s.id)))
+                            .await
+                    },
+                    |r| wrap(Msg::Imported(r)),
+                )
+            }
+            Msg::Imported(Ok(Some(id))) => Task::done(Message::Nav(Route::Style(id))),
+            Msg::Imported(Ok(None)) => Task::none(),
+            Msg::Imported(Err(e)) => Task::done(Message::error(e)),
             Msg::Create => {
-                if !ctx.codex_ok {
-                    return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+                if !ctx.capabilities().supports_recipes {
+                    return Task::done(Message::error(
+                        ctx.unavailable(ek_codex::runner::Role::Vision).into(),
+                    ));
                 }
                 self.creating = true;
                 let (app, name, steps) = (ctx.app.clone(), self.name.clone(), self.steps.text());
@@ -139,6 +188,21 @@ impl StylesScreen {
                 .on_press(Message::Nav(Route::Style(s.id.clone()))),
             );
         }
+        if !self.batches.is_empty() {
+            list = list.push(
+                text(crate::i18n::choose("Пакеты", "Batches"))
+                    .size(theme::HEADING)
+                    .font(theme::STRONG),
+            );
+            for (id, title) in &self.batches {
+                list = list.push(
+                    button(text(title.as_str()))
+                        .style(theme::secondary)
+                        .width(Length::Fill)
+                        .on_press(Message::Nav(Route::Batch(id.clone()))),
+                );
+            }
+        }
         let mut presets = Row::new().spacing(6);
         for (name, body) in &self.presets {
             presets = presets.push(
@@ -150,7 +214,7 @@ impl StylesScreen {
         let can = !self.name.trim().is_empty()
             && !self.steps.text().trim().is_empty()
             && !self.creating
-            && ctx.codex_ok;
+            && ctx.capabilities().supports_recipes;
         let form = container(
             column![
                 text(crate::i18n::tr("Новый стиль из описания"))
@@ -171,10 +235,10 @@ impl StylesScreen {
                     button(text(crate::i18n::tr("Создать и скомпилировать")))
                         .style(theme::primary)
                         .on_press_maybe(can.then_some(wrap(Msg::Create))),
-                    if ctx.codex_ok {
-                        crate::i18n::tr("Codex один раз разберёт стиль и выберет режим")
+                    if ctx.capabilities().supports_recipes {
+                        crate::i18n::tr("ИИ скомпилирует описание стиля")
                     } else {
-                        crate::i18n::tr(NO_CODEX)
+                        ctx.unavailable(ek_codex::runner::Role::Vision)
                     }
                 ),
             ]
@@ -184,9 +248,19 @@ impl StylesScreen {
         .width(420)
         .style(theme::card);
         column![
-            text(crate::i18n::tr("Стили"))
-                .size(crate::theme::TITLE)
-                .font(crate::theme::STRONG),
+            row![
+                text(crate::i18n::tr("Стили"))
+                    .size(crate::theme::TITLE)
+                    .font(crate::theme::STRONG),
+                space::horizontal(),
+                button(text(crate::i18n::choose(
+                    "Импорт LUT (.cube)…",
+                    "Import LUT (.cube)…"
+                )))
+                .style(theme::secondary)
+                .on_press(wrap(Msg::ImportLut)),
+            ]
+            .align_y(Alignment::Center),
             row![
                 scrollable(list).height(Length::Fill).width(Length::Fill),
                 form

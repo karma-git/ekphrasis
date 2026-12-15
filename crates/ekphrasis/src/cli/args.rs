@@ -29,13 +29,33 @@ pub struct Cli {
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Run the MCP server over stdio.
-    Mcp,
-    /// Check codex, models and write access to data/.
+    Mcp {
+        #[command(subcommand)]
+        command: Option<McpCmd>,
+    },
+    /// Report local image diagnostics as JSON.
+    #[command(aliases = ["analyze", "analyze_photo"])]
+    AnalyzePhoto {
+        id: String,
+        #[arg(long)]
+        version: Option<u32>,
+    },
+    /// Create a labeled JPEG grid. Specify each frame as PHOTO_ID or PHOTO_ID@VERSION.
+    #[command(alias = "contact_sheet")]
+    ContactSheet {
+        #[arg(required = true)]
+        frames: Vec<String>,
+        #[arg(long)]
+        columns: Option<u32>,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Check AI providers, models and write access to data/.
     Doctor,
     /// Gallery operations.
     #[command(subcommand)]
     Photos(PhotosCmd),
-    /// Edit a photo with Codex.
+    /// Edit a photo with the selected provider.
     Edit {
         id: String,
         prompt: String,
@@ -89,15 +109,57 @@ pub enum Command {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum McpCmd {
+    /// Print a client configuration using this executable and the resolved library.
+    Config {
+        #[arg(value_enum)]
+        client: McpClient,
+    },
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum McpClient {
+    ClaudeCode,
+    Cursor,
+    Codex,
+    Antigravity,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum PhotosCmd {
     List,
-    Import { files: Vec<PathBuf> },
-    Show { id: String },
-    Delete { id: String },
+    Import {
+        /// Keep originals in place and verify them by SHA-256 on read.
+        #[arg(long)]
+        reference: bool,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Point a referenced photo to its moved, byte-identical original.
+    Relink {
+        id: String,
+        path: PathBuf,
+    },
+    Show {
+        id: String,
+    },
+    Delete {
+        id: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
 pub enum ToolsCmd {
+    /// Render a saved recipe from its parent, optionally replacing its operation stack.
+    Rerender {
+        id: String,
+        #[arg(long)]
+        version: u32,
+        /// Replacement recipe JSON, including the ops array.
+        #[arg(long)]
+        ops: Option<String>,
+    },
+    /// Apply manual controls or a recipe JSON object with an ops array.
     Apply {
         id: String,
         #[arg(long)]
@@ -131,12 +193,21 @@ pub struct ExportArgs {
     pub quality: u8,
     #[arg(long)]
     pub max_side: Option<u32>,
+    /// Remove EXIF (including GPS and camera data). Keep the sRGB profile.
+    #[arg(long)]
+    pub strip_metadata: bool,
     #[arg(short = 'o', long = "output")]
     pub output: PathBuf,
 }
 
 #[derive(Subcommand, Debug)]
 pub enum StylesCmd {
+    /// Import a standalone 3D .cube LUT as a ready local style.
+    ImportLut {
+        path: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
     List,
     Show {
         sid: String,
@@ -165,6 +236,8 @@ pub enum StylesCmd {
 pub enum Engine {
     Lama,
     Codex,
+    /// Use the configured image provider.
+    Provider,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]

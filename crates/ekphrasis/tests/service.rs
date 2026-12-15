@@ -133,6 +133,7 @@ impl ek_codex::runner::CodexRunner for FakeCodex {
                     .unwrap();
             }
             Ok(ek_codex::runner::CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: if req.sandbox == "read-only" {
                     r#"{"score":9,"reason":"ok"}"#.into()

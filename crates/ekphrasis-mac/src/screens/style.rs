@@ -13,7 +13,7 @@ use iced::widget::{
 use iced::{Alignment, ContentFit, Element, Length, Task};
 
 use crate::app::{Message, Route};
-use crate::ctx::{blocking, Ctx, Res, NO_CODEX};
+use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::muted;
 use crate::screens::styles::status_label;
 use crate::theme;
@@ -100,6 +100,7 @@ pub struct StyleScreen {
     pub chosen: BTreeSet<String>,
     files: Vec<PathBuf>,
     from_original: bool,
+    edit_on_load: bool,
     confirm_delete: bool,
     show_script: bool,
     working: bool,
@@ -168,6 +169,7 @@ impl StyleScreen {
                 chosen: BTreeSet::new(),
                 files: vec![],
                 from_original: false,
+                edit_on_load: false,
                 confirm_delete: false,
                 show_script: false,
                 working: false,
@@ -175,6 +177,12 @@ impl StyleScreen {
             },
             t,
         )
+    }
+
+    pub fn tweak_batch(&mut self, ids: Vec<String>, from_original: bool) {
+        self.chosen = ids.into_iter().collect();
+        self.from_original = from_original;
+        self.edit_on_load = true;
     }
 
     pub fn refresh(&self, ctx: &Ctx) -> Task<Message> {
@@ -191,6 +199,9 @@ impl StyleScreen {
                     self.attempts = self.settings.qa_attempts.to_string();
                 }
                 self.data = Some(*d);
+                if std::mem::take(&mut self.edit_on_load) {
+                    return self.update(ctx, Msg::Edit(true));
+                }
                 Task::none()
             }
             Msg::Loaded(Err(e)) => Task::batch([
@@ -210,8 +221,10 @@ impl StyleScreen {
                 }
             }
             Msg::Recompile => {
-                if !ctx.codex_ok {
-                    return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+                if !ctx.capabilities().supports_recipes {
+                    return Task::done(Message::error(
+                        ctx.unavailable(ek_codex::runner::Role::Vision).into(),
+                    ));
                 }
                 Task::perform(
                     blocking(move || ekphrasis::service::start_compile(&app, &sid)),
@@ -246,7 +259,8 @@ impl StyleScreen {
                             return Ok(());
                         };
                         let dst = file.path().to_path_buf();
-                        blocking(move || Ok(std::fs::copy(src, dst).map(|_| ())?)).await
+                        blocking(move || app.root.write_export(&dst, &std::fs::read(src)?, true))
+                            .await
                     },
                     |r| wrap(Msg::Done(r)),
                 )
@@ -318,10 +332,12 @@ impl StyleScreen {
                     .map(str::trim)
                     .filter(|l| !l.is_empty())
                     .collect();
-                if !ctx.codex_ok
+                if !ctx.capabilities().supports_recipes
                     && new != d.style.steps.iter().map(String::as_str).collect::<Vec<_>>()
                 {
-                    return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+                    return Task::done(Message::error(
+                        ctx.unavailable(ek_codex::runner::Role::Vision).into(),
+                    ));
                 }
                 let name = name.clone();
                 self.working = true;
@@ -475,11 +491,15 @@ impl StyleScreen {
             head = head.push(crate::screens::photo::tip(
                 button(text(crate::i18n::tr("Перекомпилировать")))
                     .style(theme::secondary)
-                    .on_press_maybe(ctx.codex_ok.then_some(wrap(Msg::Recompile))),
-                if ctx.codex_ok {
-                    crate::i18n::tr("Заново попросить Codex построить пайплайн")
+                    .on_press_maybe(
+                        ctx.capabilities()
+                            .supports_recipes
+                            .then_some(wrap(Msg::Recompile)),
+                    ),
+                if ctx.capabilities().supports_recipes {
+                    crate::i18n::tr("Заново скомпилировать стиль через ИИ")
                 } else {
-                    crate::i18n::tr(NO_CODEX)
+                    ctx.unavailable(ek_codex::runner::Role::Vision)
                 },
             ));
         }
@@ -584,13 +604,13 @@ impl StyleScreen {
                 d.has_lut,
             ));
             kinds = kinds.push(kind_radio(
-                crate::i18n::tr("🎨 генеративно через Codex — эталон + описание, ~1–3 мин на фото"),
+                crate::i18n::tr("🎨 Генерация по эталону и описанию"),
                 Kind::Generative,
                 kind,
-                true,
+                ctx.capabilities().supports_image_gen,
             ));
             body = body.push(kinds);
-            if script {
+            if script || d.has_lut {
                 let lut: Element<'_, Message> = if d.has_lut {
                     let mae = s
                         .extra
@@ -643,7 +663,7 @@ impl StyleScreen {
             }
             body = body.push(
                 column![
-                    text(crate::i18n::tr("Описание стиля для Codex")).size(crate::theme::TEXT),
+                    text(crate::i18n::tr("Описание стиля для ИИ")).size(crate::theme::TEXT),
                     text(s.brief.as_str()).size(12.0).style(muted)
                 ]
                 .spacing(4),
@@ -725,11 +745,9 @@ impl StyleScreen {
                     .height(140)
                     .placeholder(crate::i18n::tr("По одному шагу на строку"))
                     .on_action(|a| wrap(Msg::EditSteps(a))),
-                text(crate::i18n::tr(
-                    "Изменённые шаги заново компилируются через Codex."
-                ))
-                .size(crate::theme::SMALL)
-                .style(muted),
+                text(crate::i18n::tr("ИИ заново скомпилирует изменённые шаги."))
+                    .size(crate::theme::SMALL)
+                    .style(muted),
                 row![
                     button(text(crate::i18n::tr("Сохранить")))
                         .style(theme::primary)
@@ -760,7 +778,7 @@ impl StyleScreen {
             .spacing(8)
             .align_y(Alignment::Center),
             text(crate::i18n::tr("выше = ровнее серия, но сильнее «перекрашивает» сцены с другой палитрой")).size(crate::theme::SMALL).style(muted),
-            checkbox(st.qa).style(crate::theme::checkbox).label(crate::i18n::tr("🧐 проверка Codex-судьёй: оценка 1–10 по сходству с эталоном, перегенерация с замечаниями")).on_toggle(|v| wrap(Msg::Qa(v))),
+            checkbox(st.qa).style(crate::theme::checkbox).label(crate::i18n::tr("🧐 Проверка ИИ по шкале 1–10 и повторная генерация с учётом замечаний")).on_toggle(|v| wrap(Msg::Qa(v))),
             row![
                 text(crate::i18n::tr("принимать от")),
                 text_input("7", &self.threshold).style(crate::theme::input).on_input(|s| wrap(Msg::Threshold(s))).width(50),
@@ -838,9 +856,13 @@ impl StyleScreen {
         );
         let can = (!self.chosen.is_empty() || !self.files.is_empty()) && !self.working;
         col = col.push(
-            button(text(crate::i18n::tr("Запустить пакет")))
-                .style(theme::primary)
-                .on_press_maybe(can.then_some(wrap(Msg::Run))),
+            button(text(if self.chosen.len() + self.files.len() > 3 {
+                crate::i18n::choose("Пробная серия", "Test batch first")
+            } else {
+                crate::i18n::tr("Запустить пакет")
+            }))
+            .style(theme::primary)
+            .on_press_maybe(can.then_some(wrap(Msg::Run))),
         );
         container(col)
             .width(360)

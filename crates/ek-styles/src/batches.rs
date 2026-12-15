@@ -1,19 +1,19 @@
 use crate::service::{Settings, Styles};
 use ek_codex::prompts::{JUDGE_TEMPLATE, STYLE_APPLY_TEMPLATE};
 use ek_codex::runner::{
-    edit_ops, finish_edit, format_prompt, generated_dir, renderer_arg, Log, Request, NO_RENDERER,
+    edit_ops, format_prompt, renderer_arg, Log, Request, Role, Task, NO_RENDERER,
 };
 use ek_core::meta::{Extra, StyleMeta};
-use ek_core::store::{current_version, new_id, next_version_n, now, NewVersion};
+use ek_core::store::{next_version_n, version, NewVersion};
 use ek_core::{Error, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Attempt {
     pub file: String,
     pub reply: String,
@@ -22,8 +22,11 @@ pub struct Attempt {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_dist: Option<[f32; 2]>,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchItem {
+    pub sample: bool,
+    pub base: u32,
+    pub previous: u32,
     pub pid: String,
     pub name: String,
     pub base_file: String,
@@ -36,8 +39,12 @@ pub struct BatchItem {
     pub attempts: Vec<Attempt>,
     pub phase: String,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Batch {
+    pub state: State,
+    pub testing: bool,
+    pub queue_error: Option<String>,
+    style_digest: [u8; 32],
     pub id: String,
     pub style_id: String,
     pub style_name: String,
@@ -46,6 +53,9 @@ pub struct Batch {
     pub created: f64,
     pub done: bool,
 }
+mod queue;
+mod samples;
+pub use queue::{Action, State};
 pub type BatchRef = Arc<Mutex<Batch>>;
 type Entry = (BatchRef, CancellationToken);
 struct PendingOutput {
@@ -79,135 +89,22 @@ pub struct Batches {
 }
 
 impl Batches {
-    pub fn new(styles: Arc<Styles>) -> Arc<Self> {
-        Arc::new(Self {
-            styles,
-            items: Mutex::new(HashMap::new()),
-        })
-    }
-    pub fn get(&self, id: &str) -> Option<BatchRef> {
-        self.items
-            .lock()
-            .unwrap()
-            .get(id)
-            .map(|(b, _)| Arc::clone(b))
-    }
-    pub fn list(&self) -> Vec<Batch> {
-        let mut values: Vec<_> = self
-            .items
-            .lock()
-            .unwrap()
-            .values()
-            .map(|(b, _)| b.lock().unwrap().clone())
-            .collect();
-        values.sort_by(|a, b| b.created.total_cmp(&a.created));
-        values.truncate(10);
-        values
-    }
-    /// Receiver that sees the shared style/batch generation counter grow.
-    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.styles.subscribe()
-    }
-
-    /// Ids of batches that still have unfinished items.
-    pub fn running(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .items
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(_, (b, _))| !b.lock().unwrap().done)
-            .map(|(id, _)| id.clone())
-            .collect();
-        ids.sort();
-        ids
-    }
-
-    pub fn cancel(&self, id: &str) {
-        if let Some((_, cancel)) = self.items.lock().unwrap().get(id) {
-            cancel.cancel();
-        }
-    }
-    pub fn start(
-        self: &Arc<Self>,
-        sid: &str,
-        pids: &[String],
-        from_original: bool,
-    ) -> Result<BatchRef> {
-        let style = self.styles.root.load_style(sid)?;
-        if style.status != "ready" {
-            return Err(Error::BadInput("style is not ready".into()));
-        }
-        let mut seen = HashSet::new();
-        let mut items = Vec::new();
-        for pid in pids {
-            if !seen.insert(pid) {
-                continue;
-            }
-            let meta = match self.styles.root.load_meta(pid) {
-                Ok(meta) => meta,
-                Err(Error::NotFound(_)) => continue,
-                Err(e) => return Err(e),
-            };
-            items.push(BatchItem {
-                pid: pid.clone(),
-                name: meta.name,
-                base_file: String::new(),
-                status: "queued".into(),
-                n: None,
-                message: String::new(),
-                seconds: None,
-                log: Vec::new(),
-                score: None,
-                attempts: Vec::new(),
-                phase: String::new(),
-            });
-        }
-        let id = new_id();
-        let count = items.len();
-        let batch = Arc::new(Mutex::new(Batch {
-            id: id.clone(),
-            style_id: sid.into(),
-            style_name: style.name.clone(),
-            from_original,
-            done: items.is_empty(),
-            items,
-            created: now(),
-        }));
-        let cancel = CancellationToken::new();
-        self.items
-            .lock()
-            .unwrap()
-            .insert(id, (Arc::clone(&batch), cancel.clone()));
-        for i in 0..count {
-            let store = Arc::clone(self);
-            let batch = Arc::clone(&batch);
-            let style = style.clone();
-            let token = cancel.clone();
-            tokio::spawn(async move {
-                store.apply_item(batch, i, style, token).await;
-            });
-        }
-        self.styles.bump();
-        Ok(batch)
-    }
-
     async fn apply_item(
         self: &Arc<Self>,
         batch: BatchRef,
         index: usize,
-        style: StyleMeta,
+        style: &StyleMeta,
         cancel: CancellationToken,
     ) {
-        let (pid, from_original) = {
+        let (pid, bid, base_n, previous) = {
             let b = batch.lock().unwrap();
-            (b.items[index].pid.clone(), b.from_original)
+            let item = &b.items[index];
+            (item.pid.clone(), b.id.clone(), item.base, item.previous)
         };
         let started = Instant::now();
         let result = async {
-            let _style_guard = self.styles.read_lock(&style.id)?;
             let _guard = loop {
-                if cancel.is_cancelled() {
+                if cancel.is_cancelled() || batch.lock().unwrap().state == State::Pausing {
                     return Err(Error::Cancelled("Отменено".into()));
                 }
                 match self.styles.photo_locks.try_lock(&self.styles.root, &pid) {
@@ -217,29 +114,40 @@ impl Batches {
                 }
             };
             let meta = self.styles.root.load_meta(&pid)?;
-            let base = if from_original {
-                meta.versions
-                    .first()
-                    .ok_or_else(|| Error::History("empty version history".into()))?
-            } else {
-                current_version(&meta)?
-            };
-            let n = next_version_n(&meta);
-            let name = format!("v{n}.png");
-            let dir = self.styles.root.photo_dir(&pid)?;
-            let path = dir.join(&name);
-            if path.symlink_metadata().is_ok() {
-                return Err(Error::BadInput("output already exists".into()));
+            // The process may have exited after committing a photo but before
+            // checkpointing its result. Do not spend quota or append it twice.
+            if let Some(v) = meta
+                .versions
+                .iter()
+                .find(|v| v.extra.get("batch_id").and_then(Value::as_str) == Some(&bid))
+            {
+                return Ok((v.n, v.reply.clone()));
             }
+            if meta.current != previous {
+                return Err(Error::BadInput(
+                    "photo changed since batch selection".into(),
+                ));
+            }
+            let base = version(&meta, base_n)?;
+            let dir = self.styles.root.photo_dir(&pid)?;
+            // Interrupted renders can leave an orphan. Neither overwrite it nor
+            // let it permanently block this photo from resuming.
+            let mut n = next_version_n(&meta);
+            while dir.join(format!("v{n}.png")).symlink_metadata().is_ok()
+                || (1..=4).any(|a| {
+                    dir.join(format!("v{n}_a{a}.png"))
+                        .symlink_metadata()
+                        .is_ok()
+                })
+            {
+                n += 1;
+            }
+            let name = format!("v{n}.png");
+            let path = dir.join(&name);
             let mut output = PendingOutput::new(path.clone());
             let mut attempt_outputs = Vec::new();
-            {
-                let mut b = batch.lock().unwrap();
-                b.items[index].status = "running".into();
-                b.items[index].base_file = base.file.clone();
-            }
-            self.styles.bump();
             let mut extra = Extra::new();
+            extra.insert("batch_id".into(), json!(bid));
             extra.insert("style".into(), json!(style.id));
             extra.insert("mode".into(), json!(style.kind));
             let reply = match style.kind.as_deref() {
@@ -250,9 +158,12 @@ impl Batches {
                         .acquire()
                         .await
                         .map_err(|e| Error::Image(e.to_string()))?;
-                    self.styles
-                        .run_script(&style.id, &dir.join(&base.file), &path, cancel.clone())
+                    let input = self.styles.root.version_input(&pid, &base.file)?;
+                    let recipe = self
+                        .styles
+                        .run_script(&style.id, input.path(), &path, cancel.clone())
                         .await?;
+                    extra.insert("recipe".into(), recipe);
                     "Стиль применён рецептом".into()
                 }
                 Some("lut") => {
@@ -263,11 +174,12 @@ impl Batches {
                         .await
                         .map_err(|e| Error::Image(e.to_string()))?;
                     let cube = self.styles.root.style_dir(&style.id)?.join("style.cube");
-                    let src = dir.join(&base.file);
+                    let root = self.styles.root.clone();
+                    let source = (pid.clone(), base.file.clone());
                     let dst = path.clone();
                     tokio::task::spawn_blocking(move || {
                         let lut = ek_imaging::color::read_cube(&cube)?;
-                        let image = image::open(src).map_err(|e| Error::Image(e.to_string()))?;
+                        let image = root.version_image(&source.0, &source.1)?;
                         ek_imaging::color::apply_lut(&image, &lut)
                             .save_with_format(dst, image::ImageFormat::Png)
                             .map_err(|e| Error::Image(e.to_string()))
@@ -277,8 +189,9 @@ impl Batches {
                     "Стиль применён LUT-таблицей".into()
                 }
                 Some("generative") => {
+                    let input = self.styles.root.version_input(&pid, &base.file)?;
                     let generated = self
-                        .generate(&batch, index, &style, &base.file, n, cancel.clone())
+                        .generate(&batch, index, style, input.file(), n, cancel.clone())
                         .await?;
                     std::fs::copy(dir.join(&generated.best.file), &path)?;
                     extra.insert("attempts".into(), json!(generated.attempts));
@@ -312,6 +225,7 @@ impl Batches {
         }
         .await;
         let mut b = batch.lock().unwrap();
+        let pausing = b.state == State::Pausing;
         let item = &mut b.items[index];
         item.phase.clear();
         item.seconds = Some(started.elapsed().as_secs_f64().round_ties_even() as u64);
@@ -321,15 +235,13 @@ impl Batches {
                 item.n = Some(n);
                 item.message = reply;
             }
+            Err(Error::Cancelled(_)) if pausing => item.status = "queued".into(),
             Err(e) => {
                 item.status = "error".into();
                 item.message = e.to_string();
             }
         }
-        b.done = b
-            .items
-            .iter()
-            .all(|i| i.status == "done" || i.status == "error");
+        self.checkpoint(&mut b);
         drop(b);
         self.styles.bump();
     }
@@ -344,6 +256,10 @@ impl Batches {
         cancel: CancellationToken,
     ) -> Result<Generated> {
         let settings = Settings::from_style(style).normalized();
+        self.styles.runner.validate(Role::Image)?;
+        if settings.qa {
+            self.styles.runner.validate(Role::Vision)?;
+        }
         let sid = &style.id;
         let sdir = self.styles.root.style_dir(sid)?;
         let pid = batch.lock().unwrap().items[index].pid.clone();
@@ -421,15 +337,25 @@ impl Batches {
             });
             let result = self
                 .styles
-                .run_codex(
-                    Request::new(&dir, prompt, images),
+                .run_ai(
+                    Request::new(&dir, prompt, images).task(Task::Generate {
+                        instruction: format!(
+                            "Edit the first image. {ref_lines}Style: {}\n{steps}\n{feedback_block}",
+                            style.brief
+                        ),
+                        output: name.clone(),
+                    }),
                     cancel.clone(),
                     Some(log.clone()),
                 )
                 .await;
             let run = match result {
                 Ok(run) => {
-                    match finish_edit(&run, &dir, &name, generated_dir().as_deref(), Some(&log)) {
+                    match self
+                        .styles
+                        .runner
+                        .finish(Role::Image, &run, &dir, &name, Some(&log))
+                    {
                         Ok(_) => run,
                         Err(e) => {
                             last_error = e.to_string();
@@ -488,15 +414,16 @@ impl Batches {
                 if let Some((before, after)) = &refs {
                     images.extend([before.clone(), after.clone()]);
                 }
-                let mut request = Request::new(&dir, prompt, images);
+                let mut request = Request::new(&dir, prompt, images).task(Task::Qa);
                 request.sandbox = "read-only".into();
-                match self.styles.run_codex(request, cancel.clone(), None).await {
+                match self.styles.run_ai(request, cancel.clone(), None).await {
                     Ok(run) => {
                         let (score, reason) = judge_reply(&run.last_message);
                         attempt.score = score;
                         attempt.reason = reason;
                     }
                     Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                    Err(e) if !self.styles.runner.is_codex(Role::Vision) => return Err(e),
                     Err(e) => attempt.reason = e.to_string(),
                 }
                 log(&format!(

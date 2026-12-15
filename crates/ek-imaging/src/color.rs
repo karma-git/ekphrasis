@@ -68,10 +68,42 @@ pub fn read_cube(path: &Path) -> Result<Lut> {
         let Some(first) = fields.first() else {
             continue;
         };
+        if first.eq_ignore_ascii_case("TITLE") {
+            continue;
+        }
         if first.eq_ignore_ascii_case("LUT_3D_SIZE") {
-            size = Some(fields.get(1).ok_or_else(bad)?.parse().map_err(|_| bad())?);
-        } else if first.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.') {
-            if fields.len() < 3 {
+            if size.is_some() || fields.len() != 2 {
+                return Err(bad());
+            }
+            let n = fields[1].parse::<usize>().map_err(|_| bad())?;
+            if !(2..=256).contains(&n) {
+                return Err(bad());
+            }
+            size = Some(n);
+        } else if first.eq_ignore_ascii_case("DOMAIN_MIN")
+            || first.eq_ignore_ascii_case("DOMAIN_MAX")
+        {
+            let expected = if first.eq_ignore_ascii_case("DOMAIN_MIN") {
+                0.0
+            } else {
+                1.0
+            };
+            if fields.len() != 4 || fields[1..].iter().any(|v| v.parse::<f32>() != Ok(expected)) {
+                return Err(Error::BadInput(
+                    "Only a 0..1 input domain is supported for .cube LUTs".into(),
+                ));
+            }
+        } else if first.eq_ignore_ascii_case("LUT_3D_INPUT_RANGE") {
+            if fields.len() != 3
+                || fields[1].parse::<f32>() != Ok(0.0)
+                || fields[2].parse::<f32>() != Ok(1.0)
+            {
+                return Err(Error::BadInput(
+                    "Only a 0..1 input range is supported for .cube LUTs".into(),
+                ));
+            }
+        } else {
+            if fields.len() != 3 || colors.len() >= size.ok_or_else(bad)?.pow(3) {
                 return Err(bad());
             }
             let mut rgb = [0.0; 3];

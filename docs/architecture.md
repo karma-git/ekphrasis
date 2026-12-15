@@ -29,11 +29,17 @@ Run Cargo commands directly from the repository root.
 
 Import creates an original and metadata. An edit selects a version, follows parent
 links to construct only its branch history, and acquires the photo's processing lock.
-Codex is invoked with JSON events, a workspace-write sandbox, the working directory,
+By default Codex is invoked with JSON events, a workspace-write sandbox, the working directory,
 attached images, and a prompt on stdin. For recipes, Rust validates and renders the
 operation list. Generative output is collected from the working directory or the
 Codex generated-image directory. Success appends a version and makes it current.
 Failures do not intentionally commit a new version.
+
+The [provider router](../crates/ekphrasis/src/providers/mod.rs) selects structured
+or image tasks explicitly. HTTP adapters receive re-encoded pixels and return
+text or inline image bytes. Rust validates and renders direct recipes, preserves
+their operation snapshots and rejects invalid artifacts. Only Codex uses
+generated-file discovery. See [provider configuration](cli.md#ai-providers).
 
 Manual tools use the imaging crate directly. Masked generative fills send a context
 crop and a marked mask, then composite the result into the masked region. Styles
@@ -47,7 +53,8 @@ Optional harmonization and QA add further processing.
   presets.yaml
   data/<photo-id>/
     meta.json
-    v0.jpg                 # extension depends on import
+    v0.jpg                 # managed imports only, extension varies
+    v0.exif                # optional original TIFF EXIF with orientation reset
     v1.png
     v2.png
   styles/<style-id>/
@@ -56,20 +63,39 @@ Optional harmonization and QA add further processing.
     ref_before.jpg         # optional; extension can vary
     ref_after.png          # optional
     style.cube             # optional
+  batches/<batch-id>.json  # style batch, selected bases and per-item results
   models/                  # downloaded ONNX weights
   instagram/               # Mac post drafts
 ```
 
+Referenced originals store a canonical path, byte count and SHA-256 in
+`meta.json` under `reference`. The virtual version name `v0.ref.png` identifies
+this case. Use `Root::version_image` to read verified, oriented working pixels or
+`Root::version_input` for a file-based consumer. Temporary PNGs contain no EXIF
+and are removed when the consumer releases the input. All edited versions live
+inside the library. See [XMP feasibility](xmp-interoperability.md) for the
+separate question of exchanging Adobe adjustment settings.
+
 Metadata records parent version IDs; version numbers alone do not identify a branch.
 Do not hand-edit metadata while an application process is using the library.
-Original imports are preserved as v0 after decoding/orientation normalization, rather
-than guaranteed byte-for-byte copies of the input file.
+The importer produces oriented 8-bit sRGB working pixels. It uses moxcms to
+transform embedded RGB profiles and macOS ColorSync for HEIC. Keep a separate
+backup of the input file if original bytes, full gamut, or higher precision matter.
+The optional EXIF sidecar belongs to the photo, so exports from any branch can reuse
+it. Older libraries still open without a sidecar. Reimport the source to recover
+previously discarded EXIF or to recalculate colors from its embedded profile.
 
 ## Runtime boundaries
 
-Jobs/batches live in memory. Exiting interrupts work; there is no persistent queue or
-built-in network server. Photo locks prevent conflicting operations; do not assume
-independent processes sharing a library form a coordinated multi-user service.
+Single-photo jobs live in memory. Each style batch has an exclusive file lock
+while active and atomically replaces its JSON as items start and finish. A stale
+running record becomes resumable once the owner exits. New versions record their
+`batch_id` so an interrupted checkpoint can be reconciled without a duplicate edit.
+The queue checks style metadata and the script or LUT digest before continuing.
+Gallery picks and rejects are the optional `flag` field in photo metadata.
+
+The application has no built-in network server. Photo locks prevent conflicting
+edits. Processes sharing a library operate independently.
 The current GUI targets macOS/Apple Silicon. Bundling, release signing, and
 notarization are separate from normal Cargo tests.
 

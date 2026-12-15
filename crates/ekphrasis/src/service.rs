@@ -13,7 +13,6 @@ use ek_masks::operations::{self, BackgroundSpec, EraseSpec};
 use ek_masks::segment::Component;
 use ek_styles::service::Settings;
 use image::{DynamicImage, GrayImage, RgbaImage};
-use tokio_util::sync::CancellationToken;
 
 use crate::app::App;
 
@@ -23,7 +22,13 @@ pub use ek_imaging::export::Format;
 pub fn preview_base(app: &App, pid: &str, n: u32) -> Result<DynamicImage> {
     let meta = app.root.load_meta(pid)?;
     let base = version(&meta, n)?;
-    preview::preview_base(&app.root.photo_dir(pid)?.join(&base.file))
+    if base.file == ek_core::reference::REFERENCE_FILE {
+        return Ok(ek_imaging::geometry::fit_long_side(
+            app.root.version_image(pid, &base.file)?,
+            preview::PREVIEW_SIDE,
+        ));
+    }
+    preview::preview_base(&app.root.version_path(pid, &base.file)?)
 }
 
 /// Light and colour applied to the working copy, as RGB without alpha (alpha is opaque).
@@ -55,14 +60,82 @@ pub fn apply_tools(app: &App, pid: &str, n: u32, ops: &Ops) -> Result<PhotoMeta>
     tools::apply(&app.root, app.jobs.locks(), pid, Some(n), ops)
 }
 
+/// Apply a recipe or edit an existing stack with this library's model provider.
+pub fn apply_recipe(app: &App, pid: &str, edit: tools::RecipeEdit<'_>) -> Result<PhotoMeta> {
+    tools::apply_recipe(
+        &app.root,
+        app.jobs.locks(),
+        pid,
+        edit,
+        app.styles.resolve_mask.as_ref(),
+    )
+}
+
+/// Accept both the legacy manual controls and v3 recipe objects on every tools surface.
+pub fn apply_operations(
+    app: &App,
+    pid: &str,
+    base: Option<u32>,
+    raw: &serde_json::Value,
+) -> Result<(PhotoMeta, serde_json::Value)> {
+    if raw.get("ops").is_some() {
+        let meta = apply_recipe(app, pid, tools::RecipeEdit::New { base, recipe: raw })?;
+        Ok((meta, raw.clone()))
+    } else {
+        let ops = ek_imaging::ops::parse_ops(raw)?;
+        let meta = tools::apply(&app.root, app.jobs.locks(), pid, base, &ops)?;
+        Ok((meta, ops.to_json()))
+    }
+}
+
+/// Compare file timestamps with each other, keeping filesystem time granularity.
+pub fn recipe_timestamp(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    let meta = dir
+        .join(ek_codex::runner::EDIT_RECIPE)
+        .symlink_metadata()
+        .ok()?;
+    meta.is_file().then(|| meta.modified().ok()).flatten()
+}
+
+/// Capture a precise one-off recipe before the runner removes its scratch
+/// file. Exclude stale files and generated-image fallback runs.
+pub fn edit_metadata(
+    dir: &std::path::Path,
+    output: &str,
+    previous: Option<std::time::SystemTime>,
+    rendered: Option<&serde_json::Value>,
+) -> ek_core::meta::Extra {
+    let mut extra = ek_core::meta::Extra::new();
+    if let Some(recipe) = rendered {
+        extra.insert("recipe".into(), recipe.clone());
+        return extra;
+    }
+    let path = dir.join(ek_codex::runner::EDIT_RECIPE);
+    if recipe_timestamp(dir).is_some_and(|t| Some(t) != previous) && dir.join(output).is_file() {
+        if let Ok(recipe) = ek_imaging::recipe::Recipe::load(&path) {
+            extra.insert("recipe".into(), recipe.snapshot());
+        }
+    }
+    extra
+}
+
 /// An encoded export and its suggested file name.
 pub struct Exported {
+    pub version: u32,
     pub bytes: Vec<u8>,
     pub filename: String,
     pub format: Format,
 }
 
-/// Encode version `n`; the version tree is not touched.
+#[derive(Clone, Copy, Debug)]
+pub struct ExportOptions {
+    pub format: Format,
+    pub quality: u8,
+    pub max_side: Option<u32>,
+    pub strip_metadata: bool,
+}
+
+/// Encode version `n` with its original EXIF, leaving the version tree untouched.
 pub fn export(
     app: &App,
     pid: &str,
@@ -71,15 +144,47 @@ pub fn export(
     quality: u8,
     max_side: Option<u32>,
 ) -> Result<Exported> {
-    let max_side = max_side.filter(|n| *n > 0);
-    let (meta, _, image) = tools::open_version(&app.root, pid, Some(n))?;
-    let bytes = encode::encode(&image, format, quality.clamp(1, 100), max_side)?;
+    export_photo(
+        app,
+        pid,
+        Some(n),
+        ExportOptions {
+            format,
+            quality,
+            max_side: max_side.filter(|n| *n > 0),
+            strip_metadata: false,
+        },
+    )
+}
+
+/// Shared CLI, MCP and Mac export path. Stripping never reads the EXIF sidecar.
+pub fn export_photo(
+    app: &App,
+    pid: &str,
+    version: Option<u32>,
+    options: ExportOptions,
+) -> Result<Exported> {
+    let ExportOptions {
+        format,
+        quality,
+        max_side,
+        strip_metadata,
+    } = options;
+    let (meta, version, image) = tools::open_version(&app.root, pid, version)?;
+    let n = version.n;
+    let exif = if strip_metadata {
+        None
+    } else {
+        app.root.photo_exif(pid)?
+    };
+    let bytes = encode::encode_with_exif(&image, format, quality, max_side, exif)?;
     let stem = meta
         .name
         .rsplit_once('.')
         .map_or(meta.name.as_str(), |(stem, _)| stem);
     let side = max_side.map_or(String::new(), |n| format!("-{n}"));
     Ok(Exported {
+        version: n,
         bytes,
         filename: format!("{stem}-v{n}{side}{}", format.extension()),
         format,
@@ -120,6 +225,25 @@ pub fn import_files(app: &App, files: &[(String, Vec<u8>)]) -> Result<Vec<Upload
         );
     }
     Ok(results)
+}
+
+/// Register one original in place, without storing a second image.
+pub fn reference_photo(app: &App, path: &std::path::Path) -> Result<UploadResult> {
+    let photo_id = app.root.import_reference(path)?;
+    Ok(UploadResult {
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        status: if photo_id.is_some() {
+            "referenced"
+        } else {
+            "invalid"
+        }
+        .into(),
+        photo_id,
+    })
 }
 
 /// Import files from disk.
@@ -224,25 +348,17 @@ pub fn apply_style(
             batch_id: None,
         });
     }
-    let batch = app.batches.start(sid, &pids, from_original)?;
+    // Gallery and style editor test larger series before committing the rest.
+    let batch = app
+        .batches
+        .start_with_test(sid, &pids, from_original, pids.len() > 3)?;
     let batch_id = Some(batch.lock().unwrap().id.clone());
     Ok(StyleApplied { results, batch_id })
 }
 
 /// Mark style `sid` as compiling and compile it in a tokio task (needs a tokio runtime).
 pub fn start_compile(app: &App, sid: &str) -> Result<()> {
-    let mut style = app.root.load_style(sid)?;
-    style.status = "compiling".into();
-    app.root.save_style(&style)?;
-    app.styles.bump();
-    let service = app.styles.clone();
-    let sid = sid.to_owned();
-    tokio::spawn(async move {
-        if let Err(e) = service.compile(&sid, CancellationToken::new()).await {
-            eprintln!("style {sid}: {e}");
-        }
-    });
-    Ok(())
+    app.styles.start_compile(sid, true)
 }
 
 /// Bake `style.cube` from the style recipe and record the result in the style.

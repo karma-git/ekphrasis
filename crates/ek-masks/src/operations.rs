@@ -1,7 +1,7 @@
 //! Per-photo operations used by both CLI and HTTP handlers.
 use crate::editing::{codex_fill, coverage, lama_fill, remove_background};
 use crate::runtime::Segmenter;
-use ek_codex::runner::{CodexRunner, Log};
+use ek_codex::runner::{CodexRunner, Log, Role};
 use ek_core::jobs::{JobCtx, JobRef, JobRegistry};
 use ek_core::store::{current_version, version};
 use ek_core::{Error, Result};
@@ -41,8 +41,15 @@ pub fn start_erase(
     pid: &str,
     spec: EraseSpec,
 ) -> Result<JobRef> {
-    if !["lama", "codex"].contains(&spec.engine.as_str()) {
+    if !["lama", "codex", "provider"].contains(&spec.engine.as_str()) {
         return Err(Error::BadInput("bad erase engine".into()));
+    }
+    let generative = spec.engine != "lama";
+    if generative {
+        if spec.engine == "codex" && !runner.is_codex(Role::Image) {
+            return Err(Error::Provider("Codex is not the selected image provider. Use the provider engine to send the crop to the configured backend.".into()));
+        }
+        runner.validate(Role::Image)?;
     }
     if coverage(&spec.mask) < 0.0001 {
         return Err(Error::BadInput(
@@ -58,9 +65,9 @@ pub fn start_erase(
     } else {
         "выделенное".into()
     };
-    let prompt = if spec.engine == "codex" {
+    let prompt = if generative {
         format!(
-            "Стереть {what} (Codex, только по маске){}",
+            "Стереть {what} (AI, только по маске){}",
             if spec.hint.trim().is_empty() {
                 String::new()
             } else {
@@ -70,8 +77,8 @@ pub fn start_erase(
     } else {
         format!("Стереть {what} (LaMa, локально)")
     };
-    let title = if spec.engine == "codex" {
-        "Codex дорисовывает…"
+    let title = if generative {
+        "AI дорисовывает…"
     } else {
         "LaMa стирает…"
     };
@@ -82,9 +89,8 @@ pub fn start_erase(
         spec.base,
         Box::new(move |ctx, meta, base, out| {
             let dir = root.photo_dir(&meta.id)?;
-            let image =
-                image::open(dir.join(&base.file)).map_err(|e| Error::Image(e.to_string()))?;
-            let (result, reply) = if spec.engine == "codex" {
+            let image = root.version_image(&meta.id, &base.file)?;
+            let (result, reply) = if generative {
                 let cancel = CancellationToken::new();
                 let sink = ctx.clone();
                 let log: Log = Arc::new(move |line| sink.log(line));
@@ -164,8 +170,7 @@ pub fn start_background(
         spec.base,
         Box::new(move |ctx, meta, base, out| {
             let dir = root.photo_dir(&meta.id)?;
-            let image =
-                image::open(dir.join(&base.file)).map_err(|e| Error::Image(e.to_string()))?;
+            let image = root.version_image(&meta.id, &base.file)?;
             let out_image = remove_background(
                 model.as_ref(),
                 &image,
@@ -196,6 +201,9 @@ pub fn source_size(jobs: &JobRegistry, pid: &str, base: Option<u32>) -> Result<(
         Some(n) => version(&meta, n)?,
         None => current_version(&meta)?,
     };
-    image::image_dimensions(jobs.root().photo_dir(pid)?.join(&version.file))
+    if version.file == ek_core::reference::REFERENCE_FILE {
+        return Ok(meta.size);
+    }
+    image::image_dimensions(jobs.root().version_path(pid, &version.file)?)
         .map_err(|e| Error::Image(e.to_string()))
 }

@@ -122,6 +122,7 @@ async fn codex_fill_uses_visual_mask_and_keeps_unselected_pixels() {
                     .save(request.workdir.join("fill_out.png"))
                     .unwrap();
                 Ok(ek_codex::runner::CodexRun {
+                    recipe: None,
                     thread_id: None,
                     last_message: "Filled".into(),
                     returncode: Some(0),

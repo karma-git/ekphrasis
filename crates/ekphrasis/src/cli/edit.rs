@@ -3,9 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use ek_codex::runner::{
-    edit_prompt, finish_edit, generated_dir, CodexRunner, Log, ProcessRunner, Request,
-};
+use ek_codex::runner::{edit_prompt, Log, Request, Role, Task};
 use ek_core::store::{branch_history, current_version, next_version_n, version, NewVersion};
 use ek_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
@@ -39,17 +37,23 @@ pub async fn run(
     if path.symlink_metadata().is_ok() {
         return Err(Error::BadInput("output already exists".into()));
     }
+    let input = app.root.version_input(pid, &base.file)?;
+    let scratch = ekphrasis::service::recipe_timestamp(&dir);
     let mut request = Request::new(
         &dir,
         edit_prompt(
-            &base.file,
+            input.file(),
             &name,
             prompt,
             &history,
             crate::app::renderer().as_deref(),
         ),
-        vec![dir.join(&base.file)],
-    );
+        vec![input.path().to_owned()],
+    )
+    .task(Task::Edit {
+        instruction: prompt.trim().into(),
+        output: name.clone(),
+    });
     request.model = model;
     let log: Log = Arc::new(|line| eprintln!("{line}"));
     let cancel = CancellationToken::new();
@@ -60,13 +64,16 @@ pub async fn run(
         }
     });
     let result = async {
-        let run = ProcessRunner::default()
+        let run = app
+            .runner
             .run(request, cancel.clone(), Some(Arc::clone(&log)))
             .await?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled("Отменено".into()));
         }
-        finish_edit(&run, &dir, &name, generated_dir().as_deref(), Some(&log))?;
+        let extra = ekphrasis::service::edit_metadata(&dir, &name, scratch, run.recipe.as_ref());
+        app.runner
+            .finish(Role::Edit, &run, &dir, &name, Some(&log))?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled("Отменено".into()));
         }
@@ -83,7 +90,7 @@ pub async fn run(
                     run.last_message
                 },
                 seconds: started.elapsed().as_secs_f64().round_ties_even() as u64,
-                ..NewVersion::default()
+                extra,
             },
         )
     }

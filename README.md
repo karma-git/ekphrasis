@@ -15,9 +15,8 @@ There is no web UI or built-in HTTP server.
 
 ## What it does
 
-- **Natural-language editing:** runs your installed Codex CLI with a prompt and
-  selected images. Precise edits can use Rust-rendered recipes; generative edits
-  can change backgrounds, objects, and style.
+- **Natural-language editing** uses your selected AI provider. Precise edits use
+  Rust-rendered recipes. Generative edits can change backgrounds, objects and style.
 - **Local tools:** crop, rotate, straighten, resize, exposure and color adjustments,
   automatic adjustments, and smart crop.
 - **Masks:** brush/eraser, person selection, local LaMa inpainting, and background
@@ -30,10 +29,10 @@ There is no web UI or built-in HTTP server.
   carousel drafts with image and caption export. Publishing is manual.
 - **Automation:** CLI and stdio MCP tools share the editor's Rust services.
 
-Local tools do not invoke Codex. Codex edits, style compilation, generative batches,
-QA, and caption generation use your configured Codex account and its limits.
-Image-generation availability depends on your Codex installation and account.
-Ekphrasis does not require a separate API key configuration.
+Local tools work independently of AI. Codex CLI is the default for AI features.
+[Provider settings](docs/cli.md#ai-providers) let you use a local vision model or
+a direct multimodal API and choose a separate provider for generated images.
+Check account limits and [privacy](docs/privacy.md) before sending photos.
 
 ## One recipe, three photos
 
@@ -101,8 +100,9 @@ are excluded from its build.
 
 ## Limits
 
-Jobs and batches are in memory and do not survive process exit. One photo can have
-one running edit; different photos can run concurrently. Generative results are
+Individual jobs stop at process exit. Style batches save progress in the library.
+Resume interrupted batches from **Styles → Batches** or MCP. Each photo allows one
+running edit. Different photos can run concurrently. Generative results are
 nondeterministic and can alter small details or text. Local models require a first
 network download and can take time to initialize. Keep backups of valuable photos.
 

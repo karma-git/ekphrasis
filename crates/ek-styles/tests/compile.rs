@@ -35,6 +35,10 @@ impl CodexRunner for Fake {
                     "summary":"ready","ops":[{"op":"adjust","saturation":-20},
                     {"op":"grain","amount":0.05}]})
                 .to_string(),
+                "masked" => serde_json::json!({"version":3,"kind":"script","ops":[
+                    {"op":"bw","mask":"subject"}
+                ]})
+                .to_string(),
                 // A recipe Rust must reject.
                 "bad-ops" => serde_json::json!({"kind":"script","brief":"look","summary":"ready",
                     "ops":[{"op":"posterize","levels":4}]})
@@ -48,6 +52,7 @@ impl CodexRunner for Fake {
             };
             std::fs::write(request.workdir.join("style.json"), spec)?;
             Ok(CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: "compiled".into(),
                 returncode: Some(self.exit),
@@ -281,4 +286,19 @@ async fn duplicate_copies_a_ready_style_and_edits_stay_on_the_copy() {
         engine.edit(&named.id, "", "x"),
         Err(ek_core::Error::Busy)
     ));
+}
+
+#[tokio::test]
+async fn a_mask_failure_does_not_change_a_local_recipe_to_generative() {
+    let t = fixture_root();
+    let engine = Styles::new(Root::new(t.path()), runner("masked", 0));
+    let style = engine.create_photo("Mask", "0f1e2d3c4b5a").unwrap();
+    let failure = engine
+        .compile(&style.id, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(failure.to_string().contains("segmentation provider"));
+    let saved = engine.root.load_style(&style.id).unwrap();
+    assert_eq!(saved.status, "error");
+    assert_ne!(saved.kind.as_deref(), Some("generative"));
 }
