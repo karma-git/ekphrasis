@@ -96,6 +96,12 @@ pub trait Runner: Send + Sync {
         Ok(())
     }
 
+    /// Identify custom routes when hashing a batch for later review or resume.
+    /// Exclude credentials. The legacy Codex route keeps existing digests valid.
+    fn batch_route(&self, _role: Role) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     fn finish(
         &self,
         role: Role,

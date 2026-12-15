@@ -140,3 +140,10 @@ The `capabilities` row reports per-task flags. Checks validate configuration
 without a model call. Confirm model access, format support and billing with
 your provider. Missing or unsupported features fail on the selected provider.
 Local tools, compiled recipes, LUTs and exports remain available.
+
+Generative batches remember the selected image service, endpoint and model
+in the batch digest. This also covers the vision service when QA is enabled.
+Restore those settings to approve, resume or retry an existing batch. To change
+providers, start a new batch. Rotating an API key does not invalidate a batch.
+QA may trigger additional paid generations after a low score. A failed direct
+API request stops work on that photo until you retry.

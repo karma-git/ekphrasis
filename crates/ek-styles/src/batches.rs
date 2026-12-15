@@ -357,6 +357,7 @@ impl Batches {
                         .finish(Role::Image, &run, &dir, &name, Some(&log))
                     {
                         Ok(_) => run,
+                        Err(e) if !self.styles.runner.is_codex(Role::Image) => return Err(e),
                         Err(e) => {
                             last_error = e.to_string();
                             let _ = std::fs::remove_file(&path);
@@ -365,6 +366,9 @@ impl Batches {
                     }
                 }
                 Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                // QA attempts are for rejected images. Resending a failed
+                // request could charge twice if the API already processed it.
+                Err(e) if !self.styles.runner.is_codex(Role::Image) => return Err(e),
                 Err(e) => {
                     last_error = e.to_string();
                     let _ = std::fs::remove_file(&path);

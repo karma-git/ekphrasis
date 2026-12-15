@@ -112,6 +112,10 @@ impl Api {
         })
     }
 
+    pub(super) fn route(&self) -> String {
+        json!([self.provider, self.endpoint.as_str(), self.model]).to_string()
+    }
+
     fn post(&self) -> Result<RequestBuilder> {
         let mut builder = Client::builder();
         if matches!(
@@ -296,14 +300,23 @@ mod tests {
             compatible_url("http://[::1]:1000/v1").unwrap().path(),
             "/v1/chat/completions"
         );
-        for (provider, header) in [
-            (Provider::Gemini, "x-goog-api-key"),
-            (Provider::Anthropic, "x-api-key"),
-            (Provider::Openai, "authorization"),
+        for (provider, header, expected) in [
+            (Provider::Gemini, "x-goog-api-key", "example"),
+            (Provider::Anthropic, "x-api-key", "example"),
+            (Provider::Openai, "authorization", "Bearer example"),
         ] {
-            let req = api(provider).post().unwrap().build().unwrap();
-            assert!(req.headers().contains_key(header));
-            assert!(!req.url().as_str().contains("example/"));
+            let mut api = api(provider);
+            let req = api.post().unwrap().build().unwrap();
+            assert_eq!(req.headers()[header], expected);
+            assert_eq!(req.url(), &api.endpoint);
+            let route = api.route();
+            api.key = Some("rotated".into());
+            assert_eq!(route, api.route());
+            api.model = "other".into();
+            assert_ne!(route, api.route());
+            api.model = "test".into();
+            api.endpoint.set_path("/new");
+            assert_ne!(route, api.route());
         }
     }
 

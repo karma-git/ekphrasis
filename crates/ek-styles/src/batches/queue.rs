@@ -1,7 +1,8 @@
 //! Durable style batches. Only the holder of a batch's OS lock may schedule work
 //! or update its JSON. An interrupted run requires explicit user confirmation.
 use super::{samples, Batch, BatchItem, BatchRef, Batches, Styles};
-use crate::service::StyleGuard;
+use crate::service::{Settings, StyleGuard};
+use ek_codex::runner::Role;
 use ek_core::meta::{read_json, write_json, StyleMeta};
 use ek_core::store::{checked_id, current_version, new_id, now, version};
 use ek_core::{Error, Result};
@@ -193,6 +194,19 @@ impl Batches {
         }
         let mut hash = Sha256::new();
         hash.update(serde_json::to_vec(&style)?);
+        // A sample approval must not send the remaining photos to a different
+        // service after a restart. Only the digest enters the batch file.
+        if style.kind.as_deref() == Some("generative") {
+            let qa = Settings::from_style(&style).qa;
+            for role in [Role::Image, Role::Vision] {
+                if role == Role::Vision && !qa {
+                    continue;
+                }
+                if let Some(route) = self.styles.runner.batch_route(role)? {
+                    hash.update(format!("\0{role:?}\0{route}"));
+                }
+            }
+        }
         if let Some(file) = match style.kind.as_deref() {
             Some("script") => Some("style.json"),
             Some("lut") => Some("style.cube"),
@@ -334,7 +348,9 @@ impl Batches {
         } else {
             let (guard, style, digest) = self.style(&b.style_id)?;
             if b.style_digest != digest {
-                return Err(Error::BadInput("style changed, start a new batch".into()));
+                return Err(Error::BadInput(
+                    "Style or provider changed, restore it or start a new batch".into(),
+                ));
             }
             self.launch(b, lock, guard, style)?;
         }
