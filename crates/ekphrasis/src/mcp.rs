@@ -32,6 +32,7 @@ struct Args {
     max_side: Option<u32>,
     out_path: Option<PathBuf>,
     overwrite: Option<bool>,
+    strip_metadata: Option<bool>,
     style_id: Option<String>,
     ids: Option<Vec<String>>,
     from_original: Option<bool>,
@@ -239,10 +240,7 @@ impl McpServer {
     }
 
     fn export(&self, a: Args) -> Result<Value> {
-        use ek_imaging::{
-            export::{encode, Format},
-            tools::open_version,
-        };
+        use crate::service::{export_photo, ExportOptions, Format};
         let path = absolute(required(a.out_path, "out_path")?)?;
         let parent = std::fs::canonicalize(
             path.parent()
@@ -265,14 +263,23 @@ impl McpServer {
         {
             return Err(Error::BadInput("symlink output refused".into()));
         }
-        let (_, version, image) = open_version(&self.app.root, &required(a.id, "id")?, a.version)?;
         let format = match required(a.format, "format")?.as_str() {
             "jpeg" | "jpg" => Format::Jpeg,
             "webp" => Format::Webp,
             "png" => Format::Png,
             _ => return Err(Error::BadInput("bad format".into())),
         };
-        let bytes = encode(&image, format, a.quality.unwrap_or(95), a.max_side)?;
+        let exported = export_photo(
+            &self.app,
+            &required(a.id, "id")?,
+            a.version,
+            ExportOptions {
+                format,
+                quality: a.quality.unwrap_or(95),
+                max_side: a.max_side,
+                strip_metadata: a.strip_metadata.unwrap_or(false),
+            },
+        )?;
         let overwrite = a.overwrite.unwrap_or(false);
         let mut file = std::fs::OpenOptions::new()
             .write(true)
@@ -280,9 +287,9 @@ impl McpServer {
             .truncate(overwrite)
             .create_new(!overwrite)
             .open(&target)?;
-        file.write_all(&bytes)?;
+        file.write_all(&exported.bytes)?;
         file.flush()?;
-        Ok(json!({"path":target,"version":version.n,"mime":format.mime()}))
+        Ok(json!({"path":target,"version":exported.version,"mime":format.mime()}))
     }
 
     pub fn call(&self, name: &str, args: Value) -> CallToolResult {
@@ -299,7 +306,7 @@ impl McpServer {
 pub fn definitions() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let integer = json!({"type":"integer","minimum":0});
-    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
+    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"strip_metadata":{"type":"boolean","description":"Omit EXIF including GPS and camera data. The sRGB profile is retained."},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
     [
         ("list_photos","List photos and version trees","",""),
         ("show_photo","Show a photo and its branch history","id","id"),
@@ -310,7 +317,7 @@ pub fn definitions() -> Vec<Tool> {
         ("smart_crop","Apply a smart crop, aspect W:H","id aspect from","id aspect"),
         ("erase","Erase a full-size grayscale mask; poll job_status","id mask_path engine hint from","id mask_path engine"),
         ("remove_background","Replace or remove background; poll job_status","id mode color blur from","id mode"),
-        ("export_photo","Export outside app root; absolute out_path; overwrite defaults false","id version format quality max_side out_path overwrite","id format out_path"),
+        ("export_photo","Export outside app root; absolute out_path; overwrite defaults false. EXIF may include GPS unless strip_metadata is true.","id version format quality max_side out_path overwrite strip_metadata","id format out_path"),
         ("list_styles","List available styles","",""),
         ("apply_style","Start a style batch; poll job_status","style_id ids from_original","style_id ids"),
         ("job_status","Read job status, result and last 50 log lines","job_id","job_id"),
