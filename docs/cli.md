@@ -61,3 +61,28 @@ photos first; the MCP interface intentionally has no delete tool.
 | 130 | Interrupted edit (Ctrl+C); Codex is stopped without committing a new version |
 
 For MCP use `ekphrasis mcp`; see the [MCP reference](mcp.md).
+
+## Photo review
+
+```sh
+ekphrasis --json analyze-photo PHOTO_ID --version 0
+ekphrasis --json contact-sheet PHOTO_ID@0 PHOTO_ID OTHER_PHOTO_ID --columns 3 -o series.jpg
+```
+
+`analyze-photo` returns JSON. It reports the selected version's pixel dimensions,
+then analyzes a sample with a long side of at most 1024 px. Transparency is
+composited over white. These values help compare similar frames.
+
+| Field | Meaning |
+| --- | --- |
+| `histogram` | 16 luma counts from dark (0–15) to light (240–255) |
+| `mean_luma` | Average Rec. 709 weighted RGB intensity, 0–255 |
+| `ev_offset` | Estimated correction in stops toward 18% gray, limited to ±5. Positive means brighten |
+| `shadow_clip_pct`, `highlight_clip_pct` | Percentage of sampled pixels with luma ≤2 or ≥253 |
+| `rgb_cast` | Mean red, green and blue minus the three-channel mean in 8-bit units |
+| `sharpness` | Variance of the four-neighbor luma Laplacian. Higher values indicate more edge detail or noise |
+
+`contact-sheet` writes a new JPEG labeled with photo IDs and version numbers.
+Give 1–64 IDs, optionally followed by `@VERSION`. Omit the version to use the
+current one. Choose 1–8 columns or let the command choose a near-square layout.
+Existing files are protected. Both review commands leave photo versions unchanged.
