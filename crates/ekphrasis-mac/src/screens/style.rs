@@ -602,7 +602,7 @@ impl StyleScreen {
                 true,
             ));
             body = body.push(kinds);
-            if script {
+            if script || d.has_lut {
                 let lut: Element<'_, Message> = if d.has_lut {
                     let mae = s
                         .extra
