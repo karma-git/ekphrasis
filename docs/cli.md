@@ -95,8 +95,8 @@ Existing files are protected. Both review commands leave photo versions unchange
 ## AI providers
 
 Ekphrasis uses Codex CLI by default. Choose providers independently in the
-environment of the CLI or MCP server. The Mac app starts with those choices.
-Settings → AI providers lets you save different choices in the Mac profile
+environment of the CLI or MCP server. The desktop app starts with those choices.
+Settings → AI providers lets you save different choices in the desktop profile
 and reopen the library once jobs finish. Restart the app after changing its
 environment. A Finder launch may have a different environment from Terminal.
 

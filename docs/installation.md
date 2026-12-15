@@ -1,5 +1,42 @@
 # Installation
 
+## Download for Linux
+
+On x86-64, choose the Linux `.deb` or `.tar.gz` and `SHA256SUMS` from the
+same [GitHub pre-release](https://github.com/karma-git/ekphrasis/releases).
+Both packages include the editor (`ekphrasis-gui`) and CLI/MCP server
+(`ekphrasis`). Builds use Ubuntu 24.04. Use a compatible glibc system with
+a graphical session for the editor. The CLI works without a display.
+
+In a new folder containing the download and checksums, run
+`sha256sum --check --ignore-missing SHA256SUMS`. Confirm that your exact
+download is listed as **OK**. Stop on any mismatch.
+
+**Ubuntu or Debian package** — install the downloaded file with APT. Open
+Ekphrasis from the application menu or run `ekphrasis-gui`.
+
+```sh
+sudo apt install ./ekphrasis-*-linux-x86_64.deb
+```
+
+**Archive** — extract into a folder you own. Keep both executables together
+so the app can find the recipe renderer. To use the CLI from other directories,
+add the extracted folder to your PATH.
+
+```sh
+tar -xzf ekphrasis-*-linux-x86_64.tar.gz
+cd ekphrasis-*-linux-x86_64
+./ekphrasis --help
+./ekphrasis-gui
+```
+
+The desktop uses X11 or Wayland, system fonts and an XDG desktop portal
+with a file chooser backend. If the file dialog fails, check your desktop's
+portal service. Use `ICED_BACKEND=tiny-skia ./ekphrasis-gui` for software
+rendering. Choose an empty library to start. Try PNG, JPEG or WebP files.
+HEIC/HEIF conversion, pinch gestures and the system color panel are Mac
+features. On Linux use the zoom controls, swatches or a hex color.
+
 ## Download for Apple Silicon
 
 Use [GitHub Releases](https://github.com/karma-git/ekphrasis/releases) on an
@@ -12,7 +49,7 @@ recipe renderer. Prebuilt downloads need neither Rust nor Xcode.
    folder. In Terminal, change to that folder. Compare the output of
    `shasum -a 256 *.dmg` or `shasum -a 256 *.tar.gz` with the matching line in
    `SHA256SUMS`. Stop if the hash differs. If you downloaded both files,
-   run `shasum -a 256 -c SHA256SUMS`.
+   run `grep macos-arm64 SHA256SUMS | shasum -a 256 -c -`.
 2. For the app, open the disk image, drag **Ekphrasis** to **Applications**,
    eject the image and launch the app. For the CLI, extract the archive in an
    empty folder with `tar -xzf ekphrasis-*-macos-arm64.tar.gz` and run
@@ -28,13 +65,25 @@ recipe renderer. Prebuilt downloads need neither Rust nor Xcode.
 ## Build requirements
 
 - Rust stable with Cargo. `rust-toolchain.toml` requests rustfmt and Clippy.
-- macOS 13+ on Apple Silicon for the native app; Xcode Command Line Tools.
+- Linux x86-64 with a C/C++ toolchain and pkg-config, or macOS 13+ on Apple
+  Silicon with Xcode Command Line Tools.
 - Codex CLI available on PATH and authenticated for Codex features.
 - Internet access for dependency installation, Codex, and first-use model downloads.
 
-Python and PyTorch are not required by the current Rust application. The CLI is a
-separate Cargo package; building the entire workspace also builds macOS-specific GUI code.
-Other CLI platforms are not covered by the Mac build instructions or Mac CI.
+The editor and CLI run without Python or PyTorch.
+
+## Linux desktop build
+
+From the repository root on Ubuntu 24.04 with Rust installed, run
+
+```sh
+sudo apt install build-essential pkg-config libxkbcommon-x11-0 xdg-desktop-portal xdg-desktop-portal-gtk xdg-utils
+cargo build --release --locked -p ekphrasis -p ekphrasis-mac
+./target/release/ekphrasis-mac
+```
+
+The desktop crate keeps its historical Cargo name, `ekphrasis-mac`, on both
+platforms. The packaged Linux executable is named `ekphrasis-gui`.
 
 ## CLI
 
@@ -95,7 +144,7 @@ repository and are not relicensed by Ekphrasis.
 
 ## Troubleshooting
 
-- **Codex not found:** verify it runs from a terminal. Restart the Mac app after
+- **Codex not found:** verify it runs from a terminal. Restart the desktop app after
   installing it and check Settings → Environment.
 - **AI edit fails:** verify the selected provider, account access, image-generation
   availability, and connectivity. Local tools can be used independently.
@@ -105,8 +154,8 @@ repository and are not relicensed by Ekphrasis.
 - **Unexpected library:** pass an absolute `--root` and inspect `EKPHRASIS_ROOT`.
 - **Recipe renderer unavailable:** check the `renderer` row in Settings → Environment.
   If the bundled CLI is missing or cannot run, rebuild or reinstall the complete
-  app and restart it. The Mac app uses the sibling executable regardless of PATH.
+  app and restart it. The app uses the sibling executable regardless of PATH.
 
-For older Photo Codex installations, settings/cache/log directories are migrated to
+On macOS, for older Photo Codex installations, settings/cache/log directories are migrated to
 Ekphrasis on first launch. Update scripts to use `ekphrasis` and `EKPHRASIS_*`, and
 register MCP again with the new binary path.

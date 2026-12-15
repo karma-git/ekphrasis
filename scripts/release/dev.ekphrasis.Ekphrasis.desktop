@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ekphrasis
+GenericName=Photo Editor
+GenericName[ru]=Фоторедактор
+Comment=Edit photos and apply reusable styles to a series
+Comment[ru]=Обработка фотографий и применение стилей к сериям снимков
+Exec=ekphrasis-gui
+Icon=dev.ekphrasis.Ekphrasis
+Terminal=false
+Categories=Graphics;Photography;

@@ -68,9 +68,15 @@ reported an upstream future-compatibility warning for `block` 0.1.6.
 
 ## Package and publish
 
-Run **Mac distribution** manually to rehearse packaging on an Apple Silicon runner.
-The job uploads `macos-arm64` with the disk image, CLI tarball and `SHA256SUMS`.
-For a local rehearsal, run `bash scripts/bundle-mac.sh` followed by
+Run **Desktop distribution** manually to rehearse both packages. The
+`linux-x86_64` artifact contains a desktop/CLI tarball, Debian package and
+checksums. The job compares the extracted binaries and exercises the renderer
+and GUI under Xvfb. To reproduce it on Ubuntu 24.04, install the packaging
+dependencies listed in `.github/workflows/release.yml`, build both release
+binaries and run `bash scripts/release/linux.sh`.
+
+The `macos-arm64` artifact contains the disk image, CLI tarball and checksums.
+For a local Mac rehearsal, run `bash scripts/bundle-mac.sh` followed by
 `bash scripts/release/package.sh` in a fresh checkout. Check the Rust and native
 notices when updating dependencies, including the pinned ONNX Runtime release.
 With Python 3, `python3 scripts/release/screenshots.py` opens the packaged editor
@@ -78,9 +84,9 @@ using a temporary profile and writes three sample captures and a before/after co
 
 1. Confirm the green commit, matching Cargo and Info.plist versions, release notes
    and the checklist above. Push a version tag such as `v0.1.0-rc.1` for that commit.
-2. The tag job builds the signed app, exercises the standalone renderer from a
-   path containing spaces, verifies the DMG and creates a **draft** release.
-3. Review the three assets, verify the hashes, and mark release candidates as
+2. Both packaging jobs must succeed before the draft job merges the two checksum
+   lists, verifies all four downloads and creates a **draft** release.
+3. Review the five assets, verify the hashes, and mark release candidates as
    pre-releases before publishing. Include a link to the installation guide and
    call out signing limitations. Keep Homebrew distribution for a future release
    once the installation and versioning process is stable.

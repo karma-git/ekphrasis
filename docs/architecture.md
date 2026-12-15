@@ -23,7 +23,7 @@ Run Cargo commands directly from the repository root.
 | `ek-codex` | Prompts, cancellable Codex subprocess, JSONL events and generated output |
 | `ek-styles` | Style compilation, application, batch execution |
 | `ekphrasis` | Shared application services, CLI, MCP |
-| `ekphrasis-mac` | iced macOS UI, native integration, settings, previews, Instagram drafts |
+| `ekphrasis-mac` | iced Linux and macOS UI, native integration, settings, previews, Instagram drafts |
 
 ## Edit flow
 
@@ -96,8 +96,9 @@ Gallery picks and rejects are the optional `flag` field in photo metadata.
 
 The application has no built-in network server. Photo locks prevent conflicting
 edits. Processes sharing a library operate independently.
-The current GUI targets macOS/Apple Silicon. Bundling, release signing, and
-notarization are separate from normal Cargo tests.
+The GUI targets Linux x86-64 and macOS on Apple Silicon. Both builds use the
+same iced screens. AppKit integration, ImageIO previews and Core Foundation
+are compiled only on macOS. Packaging checks run separately from Cargo tests.
 
 The `.kiro/specs/` directory contains historical planning documents. They include
 removed Python/HTTP architecture and old product names; they are not current API or

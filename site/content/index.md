@@ -4,12 +4,14 @@ title: Ekphrasis
 
 Turn photo edits described in words into a repeatable style for your entire photo series.
 
-Ekphrasis is a photo editor with a native Mac app, a command-line interface, and an
+Ekphrasis is a photo editor with a native Linux and macOS app, a command-line interface, and an
 MCP connection for AI assistants. Describe a change, refine it with local tools,
 and save the result as a style for your next photos.
 
-[Download for Apple Silicon](https://github.com/karma-git/ekphrasis/releases)
-and [[installation#download-for-apple-silicon|verify your download]].
+[Download a pre-release](https://github.com/karma-git/ekphrasis/releases).
+Follow the installation and checksum guide for
+[[installation#download-for-linux|Linux x86-64]] or
+[[installation#download-for-apple-silicon|Apple Silicon]].
 
 ![The Mac editor with a launch photo and four versions](screens/photo.png)
 
@@ -43,7 +45,7 @@ The first row shows the originals. The second shows the same
 
 | Guide | What you can do |
 | --- | --- |
-| [[installation|Installation]] | Set up the Mac app or CLI and troubleshoot dependencies |
+| [[installation|Installation]] | Set up the desktop app or CLI and troubleshoot dependencies |
 | [[user-guide|User guide]] | Import, edit, mask, branch versions, apply styles, and export |
 | [[cli|CLI]] | Work with photos and styles from a terminal |
 | [[mcp|MCP]] | Connect an assistant to the editor |
@@ -59,8 +61,9 @@ a remote service in [[cli#ai-providers|provider settings]]. Review
 
 ## Current limits
 
-Ekphrasis is experimental. The Mac app requires Apple Silicon and macOS 13+.
-The app has an ad-hoc signature and lacks Apple notarization. Individual jobs
+Ekphrasis is experimental. Linux packages target Ubuntu 24.04 x86-64 and
+compatible systems. The Mac app requires Apple Silicon and macOS 13+. It has
+an ad-hoc signature and lacks Apple notarization. Individual jobs
 stop when you quit. Interrupted style batches can resume from **Styles → Batches**.
 Review generative results for changes to fine details.
 For help with the bundled recipe renderer, see
