@@ -9,7 +9,7 @@ use iced::mouse;
 use iced::widget::canvas::{self, Frame as CanvasFrame, Geometry, Path, Stroke};
 use iced::widget::{
     button, canvas as canvas_widget, column, container, image, mouse_area, row, scrollable, slider,
-    space, stack, text, text_input, Row,
+    space, stack, text, text_editor, text_input, Row,
 };
 use iced::{
     Alignment, Color, ContentFit, Element, Length, Point, Rectangle, Renderer, Size, Task, Theme,
@@ -43,8 +43,18 @@ pub const ASPECTS: [(Aspect, &str); 8] = [
 ];
 
 #[derive(Debug, Clone)]
+pub struct Base {
+    key: (String, u32),
+    image: Arc<DynamicImage>,
+    size: (u32, u32),
+    recipe: Option<(u32, String)>,
+}
+
+#[derive(Debug, Clone)]
 pub enum Msg {
-    Base(Res<(Arc<DynamicImage>, (u32, u32))>),
+    Base(Res<Base>),
+    EditRecipe(text_editor::Action),
+    RenderRecipe,
     Rendered(u64, Res<Picture>),
     RotLeft,
     RotRight,
@@ -95,6 +105,8 @@ pub struct Tools {
     pub frame: Option<Frame>,
     pub adj: [f64; 8],
     max_side: String,
+    recipe: text_editor::Content,
+    recipe_parent: Option<u32>,
     preview: Option<Picture>,
     /// Render requests: the newest generation wins; one render runs at a time.
     generation: u64,
@@ -119,8 +131,19 @@ impl Tools {
         Task::perform(
             blocking(move || {
                 let base = ekphrasis::service::preview_base(&app, &pid, n)?;
+                let meta = app.root.load_meta(&pid)?;
+                let v = ek_core::store::version(&meta, n)?;
                 let size = ekphrasis::service::source_size(&app, &pid, n)?;
-                Ok((Arc::new(base), size))
+                let recipe = v
+                    .parent
+                    .zip(ek_imaging::tools::saved_recipe(v))
+                    .map(|(parent, value)| (parent, format!("{value:#}")));
+                Ok(Base {
+                    key: (pid, n),
+                    image: Arc::new(base),
+                    size,
+                    recipe,
+                })
             }),
             |r| wrap(Msg::Base(r)),
         )
@@ -216,9 +239,16 @@ impl Tools {
 
     pub fn update(&mut self, ctx: &Ctx, pid: &str, n: u32, _next: u32, msg: Msg) -> Task<Message> {
         match msg {
-            Msg::Base(Ok((base, size))) => {
-                self.base = Some(base);
-                self.source = size;
+            Msg::Base(Ok(base)) => {
+                if self.key.as_ref() != Some(&base.key) {
+                    return Task::none();
+                }
+                self.base = Some(base.image);
+                self.source = base.size;
+                if let Some((parent, recipe)) = base.recipe {
+                    self.recipe_parent = Some(parent);
+                    self.recipe = text_editor::Content::with_text(&recipe);
+                }
                 self.geometry_changed()
             }
             Msg::Base(Err(e)) => Task::done(Message::error(e)),
@@ -357,6 +387,35 @@ impl Tools {
             Msg::MaxSide(s) => {
                 self.max_side = s.chars().filter(char::is_ascii_digit).collect();
                 Task::none()
+            }
+            Msg::EditRecipe(action) => {
+                self.recipe.perform(action);
+                Task::none()
+            }
+            Msg::RenderRecipe => {
+                let (app, pid) = (ctx.app.clone(), pid.to_owned());
+                let replay = self.recipe_parent.is_some();
+                let input = self.recipe.text();
+                self.busy = true;
+                Task::perform(
+                    blocking(move || {
+                        use ek_imaging::tools::RecipeEdit;
+                        let recipe: Value = serde_json::from_str(&input)?;
+                        let edit = if replay {
+                            RecipeEdit::Replay {
+                                version: n,
+                                replacement: Some(&recipe),
+                            }
+                        } else {
+                            RecipeEdit::New {
+                                base: Some(n),
+                                recipe: &recipe,
+                            }
+                        };
+                        ekphrasis::service::apply_recipe(&app, &pid, edit)
+                    }),
+                    |r| wrap(Msg::Applied(r)),
+                )
             }
             Msg::Apply => {
                 let ops = self.ops();
@@ -515,6 +574,37 @@ impl Tools {
         ]
         .spacing(8);
 
+        let base = self.recipe_parent.unwrap_or(shown);
+        let recipe = column![
+            text(crate::i18n::choose("Рецепт JSON", "JSON recipe"))
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG),
+            text_editor(&self.recipe)
+                .style(theme::editor)
+                .height(180)
+                .placeholder(r#"{"ops":[{"op":"auto_normalize"}]}"#)
+                .on_action(|a| wrap(Msg::EditRecipe(a))),
+            text(crate::i18n::choose(
+                "Только рецепт, без ползунков. Предыдущая версия сохранится.",
+                "Renders the recipe alone and keeps the previous version."
+            ))
+            .size(crate::theme::SMALL)
+            .style(muted),
+            button(text(crate::trf!(
+                "Рецепт из v{base} → v{next}",
+                "Render v{base} → v{next}"
+            )))
+            .style(theme::secondary)
+            .on_press_maybe(
+                (!busy
+                    && !self.busy
+                    && self.base.is_some()
+                    && !self.recipe.text().trim().is_empty())
+                .then_some(wrap(Msg::RenderRecipe))
+            ),
+        ]
+        .spacing(8);
+
         let ops = self.ops();
         let out = geometry::output_size(self.source.0, self.source.1, &ops);
         let footer = column![
@@ -548,7 +638,7 @@ impl Tools {
         .spacing(8);
         column![
             scrollable(
-                column![frame_section, light, size]
+                column![frame_section, light, size, recipe]
                     .spacing(20)
                     .padding([0, 8])
             )
@@ -765,7 +855,18 @@ mod tests {
         let _ = t.open(ctx, PID, 3);
         let base = ekphrasis::service::preview_base(&ctx.app, PID, 3).unwrap();
         let size = (base.width(), base.height());
-        let _ = t.update(ctx, PID, 3, 4, Msg::Base(Ok((Arc::new(base), size))));
+        let _ = t.update(
+            ctx,
+            PID,
+            3,
+            4,
+            Msg::Base(Ok(Base {
+                key: (PID.into(), 3),
+                image: Arc::new(base),
+                size,
+                recipe: None,
+            })),
+        );
         t
     }
 

@@ -29,7 +29,27 @@ pub struct Cli {
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Run the MCP server over stdio.
-    Mcp,
+    Mcp {
+        #[command(subcommand)]
+        command: Option<McpCmd>,
+    },
+    /// Report local image diagnostics as JSON.
+    #[command(aliases = ["analyze", "analyze_photo"])]
+    AnalyzePhoto {
+        id: String,
+        #[arg(long)]
+        version: Option<u32>,
+    },
+    /// Create a labeled JPEG grid. Specify each frame as PHOTO_ID or PHOTO_ID@VERSION.
+    #[command(alias = "contact_sheet")]
+    ContactSheet {
+        #[arg(required = true)]
+        frames: Vec<String>,
+        #[arg(long)]
+        columns: Option<u32>,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Check codex, models and write access to data/.
     Doctor,
     /// Gallery operations.
@@ -89,6 +109,23 @@ pub enum Command {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum McpCmd {
+    /// Print a client configuration using this executable and the resolved library.
+    Config {
+        #[arg(value_enum)]
+        client: McpClient,
+    },
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum McpClient {
+    ClaudeCode,
+    Cursor,
+    Codex,
+    Antigravity,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum PhotosCmd {
     List,
     Import {
@@ -113,6 +150,16 @@ pub enum PhotosCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum ToolsCmd {
+    /// Render a saved recipe from its parent, optionally replacing its operation stack.
+    Rerender {
+        id: String,
+        #[arg(long)]
+        version: u32,
+        /// Replacement recipe JSON, including the ops array.
+        #[arg(long)]
+        ops: Option<String>,
+    },
+    /// Apply manual controls or a recipe JSON object with an ops array.
     Apply {
         id: String,
         #[arg(long)]

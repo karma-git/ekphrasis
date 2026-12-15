@@ -57,6 +57,7 @@ Optional harmonization and QA add further processing.
     ref_before.jpg         # optional; extension can vary
     ref_after.png          # optional
     style.cube             # optional
+  batches/<batch-id>.json  # style batch, selected bases and per-item results
   models/                  # downloaded ONNX weights
   instagram/               # Mac post drafts
 ```
@@ -80,9 +81,15 @@ previously discarded EXIF or to recalculate colors from its embedded profile.
 
 ## Runtime boundaries
 
-Jobs/batches live in memory. Exiting interrupts work; there is no persistent queue or
-built-in network server. Photo locks prevent conflicting operations; do not assume
-independent processes sharing a library form a coordinated multi-user service.
+Single-photo jobs live in memory. Each style batch has an exclusive file lock
+while active and atomically replaces its JSON as items start and finish. A stale
+running record becomes resumable once the owner exits. New versions record their
+`batch_id` so an interrupted checkpoint can be reconciled without a duplicate edit.
+The queue checks style metadata and the script or LUT digest before continuing.
+Gallery picks and rejects are the optional `flag` field in photo metadata.
+
+The application has no built-in network server. Photo locks prevent conflicting
+edits. Processes sharing a library operate independently.
 The current GUI targets macOS/Apple Silicon. Bundling, release signing, and
 notarization are separate from normal Cargo tests.
 
