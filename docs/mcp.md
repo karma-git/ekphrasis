@@ -4,27 +4,37 @@ Run `ekphrasis --root /absolute/path/to/library mcp` as a stdio server. Use an
 absolute binary path in your MCP client's configuration. The server exposes the
 same local services as the editor; it is not an HTTP server.
 
-A configuration for clients using the `mcpServers` convention:
+## Client configuration
 
-```json
-{
-  "mcpServers": {
-    "ekphrasis": {
-      "command": "/absolute/path/to/ekphrasis",
-      "args": ["--root", "/absolute/path/to/library", "mcp"]
-    }
-  }
-}
+Run one of these commands with the installed binary and your library path.
+Each prints a configuration without changing the client or opening the library.
+
+```sh
+ekphrasis --root "/absolute/path/to/library" mcp config claude-code
+ekphrasis --root "/absolute/path/to/library" mcp config cursor
+ekphrasis --root "/absolute/path/to/library" mcp config codex
+ekphrasis --root "/absolute/path/to/library" mcp config antigravity
 ```
 
-The exact place to save this configuration depends on the client. Restart or reload
-its MCP connection after changing paths.
+Merge the resulting `mcpServers` entry into the client's JSON configuration. For
+Codex, copy the printed `[mcp_servers.ekphrasis]` table into `~/.codex/config.toml`.
+Restart or reload the MCP connection after changing paths. The executable path
+and the library are absolute, so paths containing spaces work without a shell.
+
+For a workflow guide, see the [agent skill](../skills/ekphrasis/SKILL.md) and
+[agent reference](../llms.txt).
+
+## Tools
 
 | Tool | Purpose | Required arguments |
 | --- | --- | --- |
 | `list_photos` | List library photos | — |
 | `show_photo` | Read metadata and version tree | `id` |
 | `import_photo` | Import a file | absolute `path` |
+| `render_preview` | Return an inline JPEG | `id` |
+| `analyze_photo` | Read exposure, color and sharpness metrics | `id` |
+| `contact_sheet` | Return a labeled JPEG grid | `frames` array |
+| `apply_recipe` | Apply an ordered recipe locally | `id`, `recipe` object |
 | `edit_photo` | Start a Codex edit | `id`, `prompt` |
 | `apply_tools` | Apply local adjustments | `id`, `ops` object |
 | `auto_adjust` | Automatic local adjustments | `id` |
@@ -33,6 +43,9 @@ its MCP connection after changing paths.
 | `remove_background` | Start background operation | `id`, `mode` (`transparent`/`color`/`blur`) |
 | `export_photo` | Export a version | `id`, `format`, absolute `out_path` |
 | `list_styles` | List saved styles | — |
+| `create_style` | Save a local recipe or create a draft | `name`, one of `recipe`, `text`, `from_photo` |
+| `compile_style` | Start AI compilation | `style_id` |
+| `inspect_style` | Check status, metadata and script recipe | `style_id` |
 | `apply_style` | Start a batch | `style_id`, `ids` array |
 | `job_status` | Poll status and recent log | `job_id` |
 
@@ -41,10 +54,59 @@ in [`mcp.rs`](../crates/ekphrasis/src/mcp.rs). Editing tools can select a base
 version with `from`; export uses `version`. Export refuses paths inside the library
 and refuses symlink targets. Existing files require explicit `overwrite: true`.
 
-Long-running tools return a `job_id`, such as `photo:PHOTO_ID` or `batch:BATCH_ID`.
-Poll `job_status` on the same live server process for `status`, `result`, `message`,
-and the last 50 log lines. Jobs are not durable across restarts. There are no tools
-for deleting photos, creating styles, or compiling styles; use the app or CLI.
+## Review a photo or series
 
-Only connect trusted clients: tools can read supplied import paths, write exports,
-modify library contents, and invoke Codex with selected images.
+Each result starts with JSON text. `render_preview` adds an inline JPEG of the
+current version or a specific `version`. Set `max_side` to 1–1600 pixels
+(default 1024). The JPEG contains pixels only, with transparency over white.
+`analyze_photo` also accepts `version`. See [diagnostic units and limits](cli.md#photo-review).
+
+For a before/after comparison call `contact_sheet` with these arguments.
+
+```json
+{"frames":[{"id":"PHOTO_ID","version":0},{"id":"PHOTO_ID"}],"columns":2}
+```
+
+Supply 1–64 frames and optionally 1–8 columns. The default arranges a near-square
+grid. Each frame has a photo ID and an optional version number. The JSON result
+lists the resolved versions in the same row-major order as the labels. Request
+smaller groups if the client caps image or context size.
+
+## Edit and save a look
+
+Call `apply_recipe` with an inline [recipe](recipes.md). This example edits
+version 0 and includes a JPEG in the response.
+
+```json
+{"id":"PHOTO_ID","from":0,"recipe":{"ops":[{"op":"adjust","exposure":0.2},{"op":"vignette","amount":-0.18}]},"preview":true}
+```
+
+The local renderer records the recipe on a new version. Omit `from` to edit the
+current version. Inline recipes accept 1–64 operations and cannot reference
+external LUT files. `apply_tools`, `auto_adjust` and `smart_crop` also accept
+`preview: true`. If preview encoding fails after the edit, the response includes
+`preview_error`. Request a separate preview to avoid repeating the edit.
+
+Call `create_style` with a name and a recipe to reuse the same operations across
+a series without starting an AI process.
+
+```json
+{"name":"Soft warmth","recipe":{"ops":[{"op":"adjust","temperature":12}]}}
+```
+
+Alternatively, provide `text` (one step per line) or `from_photo` (the ID of an
+edited photo) to create a draft. Pass its `id` as `style_id` to `compile_style`.
+This invokes the AI backend with the style instructions and reference images.
+Poll `inspect_style` until the status changes from `compiling` to `ready` or
+`error`. Review the resulting `kind` before applying the style. A generative
+style can invoke the backend on each photo. Recompiling a ready style requires
+`overwrite: true` and replaces compiled assets, even if recompilation fails.
+
+Async photo edits and style batches return a `job_id`, such as `photo:PHOTO_ID` or
+`batch:BATCH_ID`. Poll `job_status` on the same live server for status, result
+and the last 50 log lines. Set `preview: true` on this poll for a completed
+single-photo job to receive an inline JPEG. Use `contact_sheet` for batches.
+
+Connect only trusted clients. Tools can read files, write exports, modify the
+library and start AI jobs. Clients receive requested previews and contact sheets
+and may forward them to their own providers. See [privacy](privacy.md).

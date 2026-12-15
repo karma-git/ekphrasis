@@ -141,7 +141,27 @@ impl Styles {
     }
 
     pub fn create_text(&self, name: &str, text: &str) -> Result<StyleMeta> {
-        let steps = parse_steps(text)?;
+        self.create_sample_style(name, parse_steps(text)?, None)
+    }
+
+    /// Save a validated, self-contained script style without starting a provider.
+    pub fn create_recipe(&self, name: &str, recipe: &Value) -> Result<StyleMeta> {
+        ek_imaging::tools::inline_recipe(recipe)?;
+        let spec = json!({
+            "version":ek_imaging::recipe::RECIPE_VERSION,
+            "kind":"script","ops":recipe["ops"],
+            "brief":recipe["brief"].as_str().unwrap_or(name),
+            "summary":recipe["summary"].as_str().unwrap_or(name),
+        });
+        self.create_sample_style(name, vec![spec["ops"].to_string()], Some(spec))
+    }
+
+    fn create_sample_style(
+        &self,
+        name: &str,
+        steps: Vec<String>,
+        recipe: Option<Value>,
+    ) -> Result<StyleMeta> {
         let mut style = self.blank(name, steps);
         style.sample = Some("sample.png".into());
         let dir = self.root.styles().join(&style.id);
@@ -150,6 +170,14 @@ impl Styles {
             sample()
                 .save(dir.join("sample.png"))
                 .map_err(|e| Error::Image(e.to_string()))?;
+            if let Some(recipe) = recipe {
+                ek_core::meta::write_json(&dir.join("style.json"), &recipe)?;
+                style.status = "ready".into();
+                style.kind = Some("script".into());
+                style.brief = recipe["brief"].as_str().unwrap_or_default().into();
+                style.summary = recipe["summary"].as_str().unwrap_or_default().into();
+                style.extra.insert("compiled".into(), json!(now()));
+            }
             self.save(&style)?;
             Ok(style)
         })();
@@ -271,7 +299,7 @@ impl Styles {
             },
             created: now(),
             steps,
-            status: "compiling".into(),
+            status: "draft".into(),
             kind: None,
             brief: String::new(),
             summary: String::new(),
@@ -344,15 +372,54 @@ impl Styles {
         Ok(StyleGuard(file))
     }
 
+    /// Reserve the style before reporting "compiling", including when called
+    /// concurrently from multiple MCP clients or while a batch is reading it.
+    fn begin_compile(&self, sid: &str, overwrite: bool) -> Result<(StyleMeta, StyleGuard)> {
+        let guard = self.lock(sid)?;
+        let mut style = self.root.load_style(sid)?;
+        if style.status == "ready" && !overwrite {
+            return Err(Error::BadInput(
+                "recompilation replaces style assets, set overwrite to true".into(),
+            ));
+        }
+        style.status = "compiling".into();
+        self.save(&style)?;
+        Ok((style, guard))
+    }
+
+    pub fn start_compile(self: &Arc<Self>, sid: &str, overwrite: bool) -> Result<()> {
+        let handle =
+            tokio::runtime::Handle::try_current().map_err(|e| Error::Codex(e.to_string()))?;
+        let (style, guard) = self.begin_compile(sid, overwrite)?;
+        let service = self.clone();
+        let sid = sid.to_owned();
+        handle.spawn(async move {
+            if let Err(e) = service
+                .compile_locked(&sid, style, guard, CancellationToken::new())
+                .await
+            {
+                eprintln!("style {sid}: {e}");
+            }
+        });
+        Ok(())
+    }
+
     pub async fn compile(
         self: &Arc<Self>,
         sid: &str,
         cancel: CancellationToken,
     ) -> Result<StyleMeta> {
-        let _guard = self.lock(sid)?;
-        let mut style = self.root.load_style(sid)?;
-        style.status = "compiling".into();
-        self.save(&style)?;
+        let (style, guard) = self.begin_compile(sid, true)?;
+        self.compile_locked(sid, style, guard, cancel).await
+    }
+
+    async fn compile_locked(
+        self: &Arc<Self>,
+        sid: &str,
+        mut style: StyleMeta,
+        _guard: StyleGuard,
+        cancel: CancellationToken,
+    ) -> Result<StyleMeta> {
         self.logs.lock().unwrap().insert(sid.into(), Vec::new());
         let dir = self.root.style_dir(sid)?;
         let result = async {

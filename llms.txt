@@ -1,0 +1,34 @@
+# Ekphrasis
+
+> Local versioned photo editing, diagnostics and series review through stdio MCP.
+
+- [Client setup and tool reference](https://github.com/karma-git/ekphrasis/blob/main/docs/mcp.md)
+- [Agent workflow](https://github.com/karma-git/ekphrasis/blob/main/skills/ekphrasis/SKILL.md)
+- [Recipe operations and ranges](https://github.com/karma-git/ekphrasis/blob/main/docs/recipes.md)
+- [CLI and diagnostic units](https://github.com/karma-git/ekphrasis/blob/main/docs/cli.md)
+- [Privacy](https://github.com/karma-git/ekphrasis/blob/main/docs/privacy.md)
+
+## Local workflow
+
+Start with `ekphrasis --root /absolute/library mcp`. Use `mcp config CLIENT`
+for claude-code, cursor, codex or antigravity. Resolve IDs with list_photos and
+show_photo. Check analyze_photo and render_preview before and after each edit.
+Pass version for reads and from for edits. Zero selects the original.
+
+A minimal apply_recipe call uses these arguments.
+{"id":"PHOTO_ID","from":0,"recipe":{"ops":[{"op":"adjust","exposure":0.3,"contrast":8}]},"preview":true}
+
+Use 1–64 ordered operations. Exposure takes −2 to +2 EV. Other adjust controls
+take −100 to +100. Curves use 2–32 normalized [x,y] points. Grain amount and
+black-and-white strength use 0–1, vignette amount −1 to +1. Inline recipes
+cannot load external LUTs.
+
+## Series workflow
+
+Use create_style with name and recipe for local reuse. Inspect the kind with
+inspect_style. Apply the style to selected IDs and poll job_status. Review
+contact_sheet with frames such as [{"id":"PHOTO_ID","version":1}] for up to
+64 images. Export selected versions to new absolute paths outside the library.
+
+Previews send image data to the client. AI compilation, edit_photo and
+generative batches can send images to a backend and consume quota.
