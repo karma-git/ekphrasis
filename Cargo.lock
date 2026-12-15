@@ -1235,6 +1235,7 @@ name = "ek-imaging"
 version = "0.1.0"
 dependencies = [
  "ek-core",
+ "font8x8",
  "image",
  "serde",
  "serde_json",
@@ -1281,6 +1282,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
+ "base64",
  "clap",
  "ek-codex",
  "ek-core",
@@ -1550,6 +1552,12 @@ checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "font8x8"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "875488b8711a968268c7cf5d139578713097ca4635a76044e8fe8eedf831d07e"
 
 [[package]]
 name = "fontconfig-parser"

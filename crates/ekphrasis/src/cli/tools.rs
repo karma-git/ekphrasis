@@ -77,19 +77,23 @@ pub fn export(app: &App, out: &Out, args: ExportArgs) -> Result<()> {
         Format::Png => export::Format::Png,
     };
     let bytes = export::encode(&im, format, args.quality, args.max_side)?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&args.output)?;
-    if let Err(e) = file.write_all(&bytes).and_then(|_| file.flush()) {
-        drop(file);
-        let _ = std::fs::remove_file(&args.output);
-        return Err(e.into());
-    }
-    let path = std::fs::canonicalize(&args.output)?;
+    let path = write_new(&args.output, &bytes)?;
     out.print(
         || path.display().to_string(),
         || json!({"path":path,"version":version.n,"mime":format.mime()}),
     );
     Ok(())
+}
+
+pub(super) fn write_new(output: &std::path::Path, bytes: &[u8]) -> Result<std::path::PathBuf> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)?;
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.flush()) {
+        drop(file);
+        let _ = std::fs::remove_file(output);
+        return Err(e.into());
+    }
+    Ok(std::fs::canonicalize(output)?)
 }

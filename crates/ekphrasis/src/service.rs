@@ -13,7 +13,6 @@ use ek_masks::operations::{self, BackgroundSpec, EraseSpec};
 use ek_masks::segment::Component;
 use ek_styles::service::Settings;
 use image::{DynamicImage, GrayImage, RgbaImage};
-use tokio_util::sync::CancellationToken;
 
 use crate::app::App;
 
@@ -231,18 +230,7 @@ pub fn apply_style(
 
 /// Mark style `sid` as compiling and compile it in a tokio task (needs a tokio runtime).
 pub fn start_compile(app: &App, sid: &str) -> Result<()> {
-    let mut style = app.root.load_style(sid)?;
-    style.status = "compiling".into();
-    app.root.save_style(&style)?;
-    app.styles.bump();
-    let service = app.styles.clone();
-    let sid = sid.to_owned();
-    tokio::spawn(async move {
-        if let Err(e) = service.compile(&sid, CancellationToken::new()).await {
-            eprintln!("style {sid}: {e}");
-        }
-    });
-    Ok(())
+    app.styles.start_compile(sid, true)
 }
 
 /// Bake `style.cube` from the style recipe and record the result in the style.
