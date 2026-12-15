@@ -103,6 +103,9 @@ ekphrasis style-render style.json before.jpg rendered.png --compare after.png
 
 This hidden CLI command prints dimensions and mean difference from the optional
 reference. Style compilation gives Codex the command to check its recipe.
+For masks, the renderer uses `--root` or `EKPHRASIS_ROOT` to locate the
+library's `models/` directory. Without an explicit root it reuses the library
+when launched in a photo or style folder, otherwise it uses the working directory.
 
 ## LUTs and legacy styles
 

@@ -54,10 +54,7 @@ pub fn run(cli: Cli) -> ExitCode {
         compare,
     } = cli.command
     {
-        Root::resolve(cli.root)
-            .and_then(|root| {
-                styles::render(&out, root, &recipe, &input, &output, compare.as_deref())
-            })
+        styles::render(&out, cli.root, &recipe, &input, &output, compare.as_deref())
             .map(|_| exit::OK)
     } else if let Command::Mcp {
         command: Some(McpCmd::Config { client }),
