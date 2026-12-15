@@ -5,6 +5,7 @@ mod doctor;
 mod edit;
 mod masks;
 mod photos;
+mod review;
 mod styles;
 mod tools;
 
@@ -54,6 +55,13 @@ pub fn run(cli: Cli) -> ExitCode {
     } = cli.command
     {
         styles::render(&out, &recipe, &input, &output, compare.as_deref()).map(|_| exit::OK)
+    } else if let Command::Mcp {
+        command: Some(McpCmd::Config { client }),
+    } = cli.command
+    {
+        Root::resolve(cli.root)
+            .and_then(|root| review::config(&root, &out, client))
+            .map(|_| exit::OK)
     } else {
         Root::resolve(cli.root)
             .and_then(App::new)
@@ -73,7 +81,16 @@ pub fn run(cli: Cli) -> ExitCode {
 
 fn dispatch(app: &App, out: &Out, command: Command) -> ek_core::Result<u8> {
     match command {
-        Command::Mcp => tokio::runtime::Builder::new_current_thread()
+        Command::Mcp { command: Some(_) } => unreachable!("handled before opening the library"),
+        Command::AnalyzePhoto { id, version } => {
+            review::analyze(&app.root, out, &id, version).map(|_| exit::OK)
+        }
+        Command::ContactSheet {
+            frames,
+            columns,
+            output,
+        } => review::sheet(&app.root, out, &frames, columns, &output).map(|_| exit::OK),
+        Command::Mcp { command: None } => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(ekphrasis::mcp::serve(app.clone()))

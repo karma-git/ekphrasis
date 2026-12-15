@@ -9,6 +9,20 @@ after a photo is removed. Local tools, recipe
 rendering, LUTs, and ONNX inference run on your computer. Downloading missing models
 still contacts their upstream hosts.
 
+## Photo metadata
+
+New imports can store EXIF in `data/<photo-id>/v0.exif`. Protect it like the
+photo itself. The EXIF can contain GPS location, capture time, camera or lens
+identifiers, copyright, and an embedded thumbnail from before any edits. This
+sidecar stays separate from working images.
+
+**Export includes EXIF by default**, even for cropped or retouched versions.
+For a private copy, choose **Remove EXIF** on Mac, use `export --strip-metadata`,
+or set MCP `export_photo`'s `strip_metadata` to `true`. This removes the whole
+EXIF block from that export and keeps the generic sRGB profile. It leaves the
+library sidecar and earlier exports unchanged. The Mac Instagram post exporter
+always omits EXIF from its JPEGs.
+
 ## What leaves the computer
 
 Features using Codex start your installed `codex` executable. They pass prompts and

@@ -4,8 +4,11 @@
 
 Import files through the gallery or drag them into the Mac app. PNG, JPEG, and WebP
 are supported by the core importer; the Mac app also converts HEIC/HEIF through
-macOS. Import normalizes EXIF orientation. The report shows a result for each file,
-so one invalid image does not prevent the others from importing.
+macOS. Import normalizes EXIF orientation and converts ICC-tagged RGB images
+(including Display P3) to 8-bit sRGB. Colors outside the sRGB gamut can clip.
+Untagged RGB images are treated as sRGB. Unreadable or unsupported profiles can
+cause an import to be reported as invalid. The report shows a result for each file
+so other images can still import.
 
 Each photo has an ID, an imported original (`v0`), metadata, and a tree of derived
 versions. Continue from any version to make a new branch. An AI edit receives only
@@ -91,9 +94,16 @@ adds time and account usage and does not guarantee correctness.
 
 Export JPEG, WebP, or PNG with quality and size controls. Export creates a separate
 file without changing the library version. CLI and MCP export paths should be outside
-the library; MCP explicitly enforces this boundary.
+the library. MCP explicitly enforces this boundary.
+
+Every exported version includes an sRGB ICC profile and, by default, the original
+photo's EXIF. **EXIF may include your location and an uncropped thumbnail.** To
+share a file without EXIF, check **Remove EXIF (including GPS and camera data)**
+in the Mac export dialog, pass `--strip-metadata` on the CLI, or set
+`strip_metadata` to `true` in MCP. The sRGB profile stays in the exported file.
+For EXIF too large for JPEG, choose PNG, WebP or remove EXIF.
 
 On Mac, select gallery photos and choose the Instagram post action. Arrange square
 or 4:5 frames and write a caption, optionally with Codex. Save drafts in
 `<library>/instagram/`. Export creates a new folder containing numbered JPEGs at
-1080×1080 or 1080×1350, `caption.txt`, and `post.json`. Upload to Instagram manually.
+1080×1080 or 1080×1350, `caption.txt`, and `post.json`. The post JPEGs always omit EXIF. Upload to Instagram manually.

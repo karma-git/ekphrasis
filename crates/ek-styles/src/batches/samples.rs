@@ -3,24 +3,24 @@ use super::BatchItem;
 use ek_core::store::Root;
 use ek_core::Result;
 
-fn signature(root: &Root, item: &BatchItem) -> Result<[f64; 10]> {
+fn signature(root: &Root, item: &BatchItem) -> Result<[f64; 18]> {
     let path = root.photo_dir(&item.pid)?.join(&item.base_file);
     let image = ek_imaging::preview::open_image(&path)?;
-    let mut features = [0.; 10];
+    let metrics = ek_imaging::review::analyze(&image.thumbnail(96, 96));
+    let mut features = [0.; 18];
+    features[0] = metrics.mean_luma / 255.;
     features[1] = (image.width() as f64 / image.height() as f64)
         .log2()
         .clamp(-2., 2.)
         / 4.;
-    let small = image.thumbnail(96, 96).into_luma8();
-    let count = small.len() as f64;
-    for &y in small.as_raw() {
-        features[0] += y as f64 / (255. * count);
-        features[2 + y as usize / 32] += 1. / count;
+    let count = f64::from(metrics.width * metrics.height);
+    for (feature, bin) in features[2..].iter_mut().zip(metrics.histogram) {
+        *feature = bin as f64 / count;
     }
     Ok(features)
 }
 
-fn distance(a: &[f64; 10], b: &[f64; 10]) -> f64 {
+fn distance(a: &[f64; 18], b: &[f64; 18]) -> f64 {
     let histogram: f64 = a[2..].iter().zip(&b[2..]).map(|(x, y)| (x - y).abs()).sum();
     (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + histogram / 4.
 }

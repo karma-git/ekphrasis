@@ -10,6 +10,8 @@ use ek_core::{Error, Result};
 
 use crate::adjust::render;
 use crate::ops::Ops;
+use crate::recipe::{Recipe, RECIPE_VERSION};
+use serde_json::{json, Value};
 
 pub fn open_version(
     root: &Root,
@@ -52,9 +54,53 @@ pub fn apply_generated(
         return Ok((meta, ops));
     }
     let result = render(&image, &ops);
-    let n = next_version_n(&meta);
-    let name = format!("v{n}.png");
-    let path = root.photo_dir(pid)?.join(&name);
+    let version = NewVersion {
+        n: next_version_n(&meta),
+        parent: source.n,
+        prompt: ops.describe((result.width(), result.height())),
+        ..NewVersion::default()
+    }
+    .with("mode", "tools")
+    .with("ops", ops.to_json());
+    save_render(root, pid, started, &result, version).map(|meta| (meta, ops))
+}
+
+/// Render a self-contained recipe locally, preserving the selected parent and operation stack.
+pub fn apply_recipe(
+    root: &Root,
+    locks: &std::sync::Arc<PhotoLocks>,
+    pid: &str,
+    base: Option<u32>,
+    recipe: &Value,
+) -> Result<PhotoMeta> {
+    let _guard = locks.try_lock(root, pid)?;
+    let started = Instant::now();
+    let parsed = inline_recipe(recipe)?;
+    let (meta, source, image) = open_version(root, pid, base)?;
+    let result = parsed.apply(&image);
+    let version = NewVersion {
+        n: next_version_n(&meta),
+        parent: source.n,
+        prompt: format!("Рецепт: {}", recipe["ops"]),
+        ..NewVersion::default()
+    }
+    .with("mode", "recipe")
+    .with(
+        "recipe",
+        json!({"version": RECIPE_VERSION, "ops": recipe["ops"]}),
+    );
+    save_render(root, pid, started, &result, version)
+}
+
+fn save_render(
+    root: &Root,
+    pid: &str,
+    started: Instant,
+    result: &image::DynamicImage,
+    mut version: NewVersion,
+) -> Result<PhotoMeta> {
+    version.file = format!("v{}.png", version.n);
+    let path = root.photo_dir(pid)?.join(&version.file);
     // Never overwrite an existing result, even with stale metadata.
     let file = std::fs::OpenOptions::new()
         .write(true)
@@ -66,23 +112,24 @@ pub fn apply_generated(
             .write_to(&mut writer, image::ImageFormat::Png)
             .map_err(|e| Error::Image(e.to_string()))?;
         writer.flush()?;
-        root.add_version(
-            pid,
-            NewVersion {
-                n,
-                file: name,
-                parent: source.n,
-                prompt: ops.describe((result.width(), result.height())),
-                reply: "Готово локально, без Codex".into(),
-                seconds: started.elapsed().as_secs_f64().round_ties_even() as u64,
-                ..NewVersion::default()
-            }
-            .with("mode", "tools")
-            .with("ops", ops.to_json()),
-        )
+        version.seconds = started.elapsed().as_secs_f64().round_ties_even() as u64;
+        version.reply = "Готово локально, без Codex".into();
+        root.add_version(pid, version)
     })();
     if saved.is_err() {
         let _ = std::fs::remove_file(path);
     }
-    saved.map(|meta| (meta, ops))
+    saved
+}
+
+/// A pasted recipe has no style directory from which to resolve external LUTs.
+pub fn inline_recipe(recipe: &Value) -> Result<Recipe> {
+    if recipe
+        .get("ops")
+        .and_then(Value::as_array)
+        .is_some_and(|ops| ops.iter().any(|op| op["op"] == "lut"))
+    {
+        return Err(Error::BadInput("LUT files require a saved style".into()));
+    }
+    Recipe::from_value(recipe, std::path::Path::new(""))
 }
