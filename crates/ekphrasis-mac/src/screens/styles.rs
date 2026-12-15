@@ -7,7 +7,7 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Task};
 
 use crate::app::{Message, Route};
-use crate::ctx::{blocking, Ctx, Res, NO_CODEX};
+use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::{kind_label, muted};
 use crate::theme;
 
@@ -129,8 +129,10 @@ impl StylesScreen {
             Msg::Imported(Ok(None)) => Task::none(),
             Msg::Imported(Err(e)) => Task::done(Message::error(e)),
             Msg::Create => {
-                if !ctx.codex_ok {
-                    return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+                if !ctx.capabilities().supports_recipes {
+                    return Task::done(Message::error(
+                        ctx.unavailable(ek_codex::runner::Role::Vision).into(),
+                    ));
                 }
                 self.creating = true;
                 let (app, name, steps) = (ctx.app.clone(), self.name.clone(), self.steps.text());
@@ -212,7 +214,7 @@ impl StylesScreen {
         let can = !self.name.trim().is_empty()
             && !self.steps.text().trim().is_empty()
             && !self.creating
-            && ctx.codex_ok;
+            && ctx.capabilities().supports_recipes;
         let form = container(
             column![
                 text(crate::i18n::tr("Новый стиль из описания"))
@@ -233,10 +235,10 @@ impl StylesScreen {
                     button(text(crate::i18n::tr("Создать и скомпилировать")))
                         .style(theme::primary)
                         .on_press_maybe(can.then_some(wrap(Msg::Create))),
-                    if ctx.codex_ok {
-                        crate::i18n::tr("Codex один раз разберёт стиль и выберет режим")
+                    if ctx.capabilities().supports_recipes {
+                        crate::i18n::tr("ИИ скомпилирует описание стиля")
                     } else {
-                        crate::i18n::tr(NO_CODEX)
+                        ctx.unavailable(ek_codex::runner::Role::Vision)
                     }
                 ),
             ]

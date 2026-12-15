@@ -47,6 +47,7 @@ impl CodexRunner for Fake {
                 "Edited".into()
             };
             Ok(CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: message,
                 returncode: Some(0),

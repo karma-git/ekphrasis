@@ -38,6 +38,18 @@ inpainting crops, or images for caption generation. Codex controls authenticatio
 remote processing, and its own logs/cache. Use your own account and review the
 provider's current settings and terms before sending sensitive photos.
 
+[Direct AI providers](cli.md#ai-providers) receive the prompt and selected
+images as PNGs without source filenames or embedded EXIF. For structured tasks
+the long side is capped at 1280 pixels. Image edits may send full-resolution
+inputs. Masked fill sends a context crop and a marked copy. In a generative
+batch, enabling QA can send images to **both** configured providers. Stopping a
+request locally cannot retract images already sent or prevent a provider charge.
+
+Set API keys in the application environment. Provider selection is stored in
+Mac settings when saved. Keys are never saved there or in a library. Only use
+trusted compatible endpoints. Remote endpoints require HTTPS, redirects are
+refused and custom endpoints use their own optional key.
+
 Ekphrasis does not bundle a shared account or credential. Do not publish credentials,
 private photos, or logs containing sensitive prompts in issues or pull requests.
 

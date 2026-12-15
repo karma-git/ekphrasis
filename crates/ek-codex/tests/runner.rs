@@ -136,6 +136,7 @@ fn fallback_is_fresh_and_uses_thread_directory() {
     // both sides of the freshness boundary with the recorded timestamp.
     let modified = image.metadata().unwrap().modified().unwrap();
     let run = CodexRun {
+        recipe: None,
         thread_id: Some("thread".into()),
         last_message: "".into(),
         returncode: Some(0),

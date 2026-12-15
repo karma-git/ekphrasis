@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app::App;
+use crate::{app::App, providers::Provider};
+use ek_codex::runner::Role;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
@@ -20,15 +21,18 @@ pub fn checks(app: &App) -> Vec<Check> {
     let mut checks = Vec::new();
 
     let codex = which::which("codex");
-    checks.push(Check {
-        name: "codex",
-        ok: codex.is_ok(),
-        required: true,
-        detail: codex.map_or("codex CLI не найден в PATH".into(), |p| {
-            p.display().to_string()
-        }),
-        hint: "Установите Codex CLI и выполните `codex login` в терминале".into(),
-    });
+    let codex_found = codex.is_ok();
+    if [app.providers.vision, app.providers.image].contains(&Provider::Codex) {
+        checks.push(Check {
+            name: "codex",
+            ok: codex.is_ok(),
+            required: true,
+            detail: codex.map_or("codex CLI не найден в PATH".into(), |p| {
+                p.display().to_string()
+            }),
+            hint: "Установите Codex CLI и выполните `codex login` в терминале".into(),
+        });
+    }
 
     let renderer = crate::app::renderer();
     checks.push(Check {
@@ -42,6 +46,38 @@ pub fn checks(app: &App) -> Vec<Check> {
         hint: "Переустановите Ekphrasis.app целиком и перезапустите приложение".into(),
     });
 
+    for (name, role) in [("vision", Role::Vision), ("images", Role::Image)] {
+        let provider = app.providers.provider(role);
+        let result = app.providers.validate(role, codex_found);
+        let disabled = provider == Provider::Off;
+        let detail = match result.as_ref() {
+            Err(e) if !disabled => format!("{provider} · {e}"),
+            _ => provider.to_string(),
+        };
+        checks.push(Check {
+            name,
+            ok: disabled || result.is_ok(),
+            required: !disabled,
+            detail,
+            hint: "Check AI settings, model and provider environment variables".into(),
+        });
+    }
+    let capabilities = app.providers.capabilities(codex_found);
+    checks.push(Check {
+        name: "capabilities",
+        ok: true,
+        required: false,
+        detail: format!(
+            "edits={} ({}) recipes={} images={} QA={} captions={}",
+            capabilities.supports_edits,
+            app.providers.provider(Role::Edit),
+            capabilities.supports_recipes,
+            capabilities.supports_image_gen,
+            capabilities.supports_qa,
+            capabilities.supports_captions
+        ),
+        hint: "Configuration checks only. No live model call.".into(),
+    });
     for m in ek_masks::models::MODELS {
         let path = app.root.models().join(m.file);
         checks.push(Check {

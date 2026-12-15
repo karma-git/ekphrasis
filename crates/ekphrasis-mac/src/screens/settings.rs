@@ -1,7 +1,9 @@
 //! Settings: folder and environment checks (requirements R1.4, R3).
 
+use ek_codex::runner::Role;
 use ekphrasis::doctor::Check;
-use iced::widget::{button, column, container, row, scrollable, space, text};
+use ekphrasis::providers::{Config, Provider};
+use iced::widget::{button, checkbox, column, container, pick_list, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Task};
 
 use crate::app::Message;
@@ -14,10 +16,15 @@ pub enum Msg {
     Checks(Res<Vec<Check>>),
     Recheck,
     ChangeRoot,
+    Vision(Provider),
+    Image(Provider),
+    ImageEdits(bool),
+    SaveProviders,
 }
 
 pub struct SettingsScreen {
     pub checks: Option<Vec<Check>>,
+    pub providers: Config,
 }
 
 pub fn run_checks(ctx: &Ctx) -> Task<Message> {
@@ -25,8 +32,10 @@ pub fn run_checks(ctx: &Ctx) -> Task<Message> {
     Task::perform(
         blocking(move || {
             let mut checks = ekphrasis::doctor::checks(&app);
-            if let Some(home) = ekphrasis::doctor::codex_home() {
-                checks.insert(1, ekphrasis::doctor::codex_login(&home));
+            if checks.iter().any(|c| c.name == "codex") {
+                if let Some(home) = ekphrasis::doctor::codex_home() {
+                    checks.insert(1, ekphrasis::doctor::codex_login(&home));
+                }
             }
             Ok(checks)
         }),
@@ -36,7 +45,13 @@ pub fn run_checks(ctx: &Ctx) -> Task<Message> {
 
 impl SettingsScreen {
     pub fn new(ctx: &Ctx) -> (Self, Task<Message>) {
-        (Self { checks: None }, run_checks(ctx))
+        (
+            Self {
+                checks: None,
+                providers: ctx.app.providers,
+            },
+            run_checks(ctx),
+        )
     }
 
     pub fn view<'a>(&'a self, ctx: &'a Ctx) -> Element<'a, Message> {
@@ -50,6 +65,43 @@ impl SettingsScreen {
                 .style(theme::secondary)
                 .on_press(wrap(Msg::ChangeRoot)),
         ]);
+        let mut choices = column![
+            text(crate::trf!("Провайдеры ИИ", "AI providers")).size(theme::HEADING).font(theme::STRONG),
+            row![
+                text(crate::trf!("Рецепты, проверка и подписи", "Recipes, QA and captions")).width(260),
+                pick_list(Provider::VISION, Some(self.providers.vision), |p| Message::Settings(Msg::Vision(p))),
+            ].spacing(8),
+            row![
+                text(crate::trf!("Генерация изображений и заливка", "Image generation and fill")).width(260),
+                pick_list(Provider::IMAGES, Some(self.providers.image), |p| Message::Settings(Msg::Image(p))),
+            ].spacing(8),
+            checkbox(self.providers.image_edits).style(theme::checkbox)
+                .label(crate::trf!("Правки по запросу через генератор изображений", "Route prompt edits to the image provider"))
+                .on_toggle(|v| Message::Settings(Msg::ImageEdits(v))),
+            text(crate::trf!("Модели и ключи берутся из окружения. Провайдер получает выбранные фото. Возможна плата за запросы.", "Models and keys come from the environment. The selected providers receive photos and may charge for use.")).size(theme::SMALL).style(muted),
+        ].spacing(10);
+        for role in [Role::Vision, Role::Image] {
+            let provider = self.providers.provider(role);
+            if provider != Provider::Off {
+                if let Err(e) = self.providers.validate(role, ctx.codex_ok) {
+                    choices = choices.push(
+                        text(format!("{provider} · {e}"))
+                            .size(theme::SMALL)
+                            .style(text::danger),
+                    );
+                }
+            }
+        }
+        choices = choices.push(
+            button(text(crate::trf!(
+                "Сохранить и переоткрыть библиотеку",
+                "Save and reopen library"
+            )))
+            .style(theme::primary)
+            .on_press_maybe(
+                (self.providers != ctx.app.providers).then_some(wrap(Msg::SaveProviders)),
+            ),
+        );
         let mut env = column![row![
             text(crate::i18n::tr("Окружение"))
                 .size(crate::theme::HEADING)
@@ -94,6 +146,7 @@ impl SettingsScreen {
                     .size(crate::theme::TITLE)
                     .font(crate::theme::STRONG),
                 folder,
+                card(choices),
                 card(env)
             ]
             .spacing(16)
@@ -128,6 +181,7 @@ fn check_hint(c: &ekphrasis::doctor::Check) -> &str {
         return &c.hint;
     }
     match c.name {
+        "vision" | "images" => &c.hint,
         "codex" => "Install Codex CLI and run `codex login` in Terminal",
         "renderer" => "Reinstall the complete Ekphrasis.app bundle and restart the app",
         "login" => "Run `codex login` in Terminal",

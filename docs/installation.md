@@ -29,8 +29,9 @@ export EKPHRASIS_ROOT="$HOME/Pictures/Ekphrasis"
 ekphrasis doctor
 ```
 
-`doctor` checks Codex, the recipe renderer, model availability, and write access. Missing Codex or models
-does not mean every local adjustment is unavailable. Models are downloaded on demand.
+`doctor` checks the [selected AI providers](cli.md#ai-providers), recipe renderer,
+model availability and write access. Local adjustments work independently of
+AI providers. ONNX models download on demand.
 
 ## Mac app
 
@@ -71,7 +72,7 @@ repository and are not relicensed by Ekphrasis.
 
 - **Codex not found:** verify it runs from a terminal. Restart the Mac app after
   installing it and check Settings → Environment.
-- **AI edit fails:** verify Codex authentication, account access, image-generation
+- **AI edit fails:** verify the selected provider, account access, image-generation
   availability, and connectivity. Local tools can be used independently.
 - **Model download fails:** check connectivity to GitHub and Hugging Face and write
   permissions for the library. Do not rename unrelated models to expected filenames.

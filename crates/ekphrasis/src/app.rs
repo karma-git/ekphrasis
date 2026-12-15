@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::providers::{Config, ProviderRunner};
 use ek_core::jobs::JobRegistry;
 use ek_core::locks::PhotoLocks;
 use ek_core::store::Root;
@@ -10,6 +11,7 @@ use ek_core::store::Root;
 #[derive(Clone)]
 pub struct App {
     pub root: Root,
+    pub providers: Config,
     pub jobs: Arc<JobRegistry>,
     pub styles: Arc<ek_styles::service::Styles>,
     pub batches: Arc<ek_styles::batches::Batches>,
@@ -24,7 +26,7 @@ impl App {
         prompt: &str,
         base: Option<u32>,
     ) -> ek_core::Result<ek_core::jobs::JobRef> {
-        use ek_codex::runner::{edit_prompt, finish_edit, generated_dir, Log, Request};
+        use ek_codex::runner::{edit_prompt, Log, Request, Role, Task};
         use ek_core::{store::branch_history, Error};
         use tokio_util::sync::CancellationToken;
         if prompt.trim().is_empty() {
@@ -33,6 +35,7 @@ impl App {
         if self.jobs.photo_busy(pid) {
             return Err(Error::Busy);
         }
+        self.runner.validate(Role::Edit)?;
         let root = self.root.clone();
         let runner = Arc::clone(&self.runner);
         let text = prompt.trim().to_owned();
@@ -50,7 +53,11 @@ impl App {
                     &dir,
                     edit_prompt(input.file(), out, &text, &history, renderer().as_deref()),
                     vec![input.path().to_owned()],
-                );
+                )
+                .task(Task::Edit {
+                    instruction: text.clone(),
+                    output: out.into(),
+                });
                 let sink = ctx.clone();
                 let log: Log = Arc::new(move |line| sink.log(line));
                 let cancel = CancellationToken::new();
@@ -73,8 +80,8 @@ impl App {
                     watcher.abort();
                     result
                 })?;
-                let extra = crate::service::edit_metadata(&dir, out, scratch);
-                finish_edit(&run, &dir, out, generated_dir().as_deref(), Some(&log))?;
+                let extra = crate::service::edit_metadata(&dir, out, scratch, run.recipe.as_ref());
+                runner.finish(Role::Edit, &run, &dir, out, Some(&log))?;
                 Ok((
                     if run.last_message.is_empty() {
                         "Done".into()
@@ -88,12 +95,19 @@ impl App {
     }
 
     pub fn new(root: Root) -> ek_core::Result<Self> {
-        let segmenter = Arc::new(ek_masks::runtime::OrtSegmenter::new(root.clone()));
-        Self::with_dependencies(
+        Self::with_providers(root, Config::from_env())
+    }
+
+    pub fn with_providers(root: Root, providers: Config) -> ek_core::Result<Self> {
+        let segmenter: Arc<dyn ek_masks::runtime::Segmenter> =
+            Arc::new(ek_masks::runtime::OrtSegmenter::new(root.clone()));
+        let mut app = Self::with_dependencies(
             root,
-            Arc::new(ek_codex::runner::ProcessRunner::default()),
+            Arc::new(ProviderRunner::new(providers, segmenter.clone())),
             segmenter,
-        )
+        )?;
+        app.providers = providers;
+        Ok(app)
     }
 
     pub fn with_dependencies(
@@ -114,6 +128,7 @@ impl App {
         let batches = ek_styles::batches::Batches::new(Arc::clone(&styles));
         Ok(Self {
             root,
+            providers: Config::default(),
             jobs,
             styles,
             batches,

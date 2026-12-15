@@ -50,12 +50,12 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Check codex, models and write access to data/.
+    /// Check AI providers, models and write access to data/.
     Doctor,
     /// Gallery operations.
     #[command(subcommand)]
     Photos(PhotosCmd),
-    /// Edit a photo with Codex.
+    /// Edit a photo with the selected provider.
     Edit {
         id: String,
         prompt: String,
@@ -236,6 +236,8 @@ pub enum StylesCmd {
 pub enum Engine {
     Lama,
     Codex,
+    /// Use the configured image provider.
+    Provider,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]

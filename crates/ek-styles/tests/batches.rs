@@ -1,4 +1,4 @@
-use ek_codex::runner::{CodexRun, CodexRunner, Log, Request, RunFuture};
+use ek_codex::runner::{CodexRun, CodexRunner, Log, Request, Role, RunFuture};
 use ek_core::store::Root;
 use ek_core::testing::fixture_root;
 use ek_styles::batches::{Batch, BatchRef, Batches};
@@ -16,6 +16,8 @@ struct Fake {
     active: AtomicUsize,
     max: AtomicUsize,
     judge: AtomicUsize,
+    custom: Option<Role>,
+    requests: AtomicUsize,
     fail: bool,
 }
 impl Fake {
@@ -24,11 +26,24 @@ impl Fake {
             active: AtomicUsize::new(0),
             max: AtomicUsize::new(0),
             judge: AtomicUsize::new(0),
+            custom: None,
+            requests: AtomicUsize::new(0),
             fail,
         })
     }
+    fn custom(role: Role, fail: bool) -> Arc<Self> {
+        let mut fake = Self::new(fail);
+        Arc::get_mut(&mut fake).unwrap().custom = Some(role);
+        fake
+    }
 }
 impl CodexRunner for Fake {
+    fn is_codex(&self, role: Role) -> bool {
+        self.custom != Some(role)
+    }
+    fn batch_route(&self, role: Role) -> ek_core::Result<Option<String>> {
+        Ok((!self.is_codex(role)).then(|| "mock-endpoint".into()))
+    }
     fn run<'a>(
         &'a self,
         request: Request,
@@ -36,6 +51,10 @@ impl CodexRunner for Fake {
         log: Option<Log>,
     ) -> RunFuture<'a> {
         Box::pin(async move {
+            self.requests.fetch_add(1, Ordering::SeqCst);
+            if self.fail && self.custom.is_some() {
+                return Err(ek_core::Error::Provider("Request timed out".into()));
+            }
             let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
             self.max.fetch_max(active, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_millis(60)).await;
@@ -72,6 +91,7 @@ impl CodexRunner for Fake {
                 "edited".into()
             };
             Ok(CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: message,
                 returncode: Some(if self.fail { 7 } else { 0 }),
@@ -156,6 +176,19 @@ async fn codex_parallelism_is_two_and_duplicate_ids_are_removed() {
         batch.items
     );
     assert_eq!(fake.max.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn api_failure_never_uses_qa_attempts_to_repeat_a_paid_request() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, true);
+    let fake = Fake::custom(Role::Image, true);
+    let store = Batches::new(Styles::new(root.clone(), fake.clone()));
+    let batch = store.start(SID, &[PID.into()], false).unwrap();
+    assert_eq!(done(&batch).await.items[0].status, "error");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(root.load_meta(PID).unwrap().current, 3);
 }
 
 #[tokio::test]
@@ -340,6 +373,28 @@ fn series(root: &Root) -> Vec<String> {
             .unwrap()
     })
     .collect()
+}
+
+#[tokio::test]
+async fn changed_generation_or_qa_provider_blocks_approval_after_restart() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, true);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let batch = store
+        .start_with_test(SID, &series(&root), false, true)
+        .unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    assert_eq!(settled(&store, &id).await.state, State::Review);
+    drop(store);
+    for role in [Role::Image, Role::Vision] {
+        let fake = Fake::custom(role, false);
+        let store = Batches::new(Styles::new(root.clone(), fake.clone()));
+        let error = store.control(&id, Action::Approve).unwrap_err();
+        assert!(error.to_string().contains("provider changed"));
+        assert_eq!(fake.requests.load(Ordering::SeqCst), 0);
+        assert_eq!(store.list()[0].state, State::Review);
+    }
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
 use ek_codex::prompts::{COMPILE_TEMPLATE, RECIPE_OPS};
-use ek_codex::runner::{format_prompt, renderer_arg, CodexRunner, Log, Request};
+use ek_codex::runner::{format_prompt, renderer_arg, CodexRunner, Log, Request, Role, Task};
 use ek_core::meta::{Extra, StyleMeta};
 use ek_core::store::{branch_history, current_version, new_id, now, Root};
 use ek_core::{Error, Result};
@@ -114,7 +114,7 @@ impl Styles {
         Ok(())
     }
 
-    pub async fn run_codex(
+    pub async fn run_ai(
         &self,
         request: Request,
         cancel: CancellationToken,
@@ -417,6 +417,7 @@ impl Styles {
     /// Reserve the style before reporting "compiling", including when called
     /// concurrently from multiple MCP clients or while a batch is reading it.
     fn begin_compile(&self, sid: &str, overwrite: bool) -> Result<(StyleMeta, StyleGuard)> {
+        self.runner.validate(Role::Vision)?;
         let guard = self.lock(sid)?;
         let mut style = self.root.load_style(sid)?;
         if style.status == "ready" && !overwrite {
@@ -542,8 +543,8 @@ impl Styles {
         let log_id = sid.clone();
         let log: Log = Arc::new(move |line| service.log(&log_id, line));
         let run = self
-            .run_codex(
-                Request::new(&dir, prompt, images),
+            .run_ai(
+                Request::new(&dir, prompt, images).task(Task::Compile { brief: steps }),
                 cancel.clone(),
                 Some(log),
             )
@@ -576,6 +577,7 @@ impl Styles {
             match check {
                 Ok(()) => {}
                 Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                Err(e) if !self.runner.is_codex(Role::Vision) => return Err(e),
                 // A missing model must not turn a selective local style into a
                 // potentially billable generative batch.
                 Err(e)

@@ -19,7 +19,7 @@ use iced::{Alignment, ContentFit, Element, Length, Task};
 
 use crate::app::{Message, Route};
 use crate::cache::Picture;
-use crate::ctx::{blocking, Ctx, Res, NO_CODEX};
+use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::{kind_label, muted, StyleChoice};
 use crate::theme;
 
@@ -515,8 +515,10 @@ impl PhotoScreen {
         if prompt.is_empty() || self.running() {
             return Task::none();
         }
-        if !ctx.codex_ok {
-            return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+        if !ctx.capabilities().supports_edits {
+            return Task::done(Message::error(
+                ctx.unavailable(ek_codex::runner::Role::Edit).into(),
+            ));
         }
         self.pending_prompt = Some(prompt.clone());
         self.prompt = text_editor::Content::new();
@@ -653,7 +655,7 @@ impl PhotoScreen {
         .padding([12, 16]);
 
         let tabs = row![
-            tab_button("✦ Codex", Tab::Codex, self.tab),
+            tab_button("✦ AI", Tab::Codex, self.tab),
             tab_button(crate::i18n::tr("✂ Инструменты"), Tab::Tools, self.tab),
             tab_button(crate::i18n::tr("🧽 Стереть и фон"), Tab::Erase, self.tab),
         ]
@@ -855,9 +857,13 @@ impl PhotoScreen {
         }
         if !any {
             history = history.push(
-                text(crate::i18n::tr("Опишите, что сделать с фото. Codex сам решит: точная правка рецептом (кроп, горизонт, цвет, экспозиция) или генеративная через встроенный image generation."))
-                    .size(crate::theme::TEXT)
-                    .style(muted),
+                text(crate::trf!(
+                    "Опишите правку. Фото и запрос получит {}.",
+                    "Describe the edit. The photo and instruction go to {}.",
+                    ctx.app.providers.provider(ek_codex::runner::Role::Edit)
+                ))
+                .size(crate::theme::TEXT)
+                .style(muted),
             );
         }
         if let Some(job) = &self.snapshot {
@@ -903,13 +909,13 @@ impl PhotoScreen {
                 self.shown,
                 self.next_n()
             );
-            let b = button(text(label))
-                .style(theme::primary)
-                .on_press_maybe((!busy && ctx.codex_ok).then_some(Message::Photo(Msg::Send)));
-            if ctx.codex_ok {
+            let b = button(text(label)).style(theme::primary).on_press_maybe(
+                (!busy && ctx.capabilities().supports_edits).then_some(Message::Photo(Msg::Send)),
+            );
+            if ctx.capabilities().supports_edits {
                 busy_tip(b, busy)
             } else {
-                tip(b, crate::i18n::tr(NO_CODEX))
+                tip(b, ctx.unavailable(ek_codex::runner::Role::Edit))
             }
         };
 
@@ -924,7 +930,8 @@ impl PhotoScreen {
                         button(text(crate::i18n::tr("Сохранить как стиль")))
                             .style(theme::secondary)
                             .on_press_maybe(
-                                (!self.style_name.trim().is_empty() && ctx.codex_ok)
+                                (!self.style_name.trim().is_empty()
+                                    && ctx.capabilities().supports_recipes)
                                     .then_some(Message::Photo(Msg::SaveStyle))
                             ),
                         &crate::trf!(

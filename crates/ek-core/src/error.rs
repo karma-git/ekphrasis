@@ -15,6 +15,8 @@ pub enum Error {
     #[error("{0}")]
     Codex(String),
     #[error("{0}")]
+    Provider(String),
+    #[error("{0}")]
     Image(String),
     #[error("{0}")]
     Cancelled(String),

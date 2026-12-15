@@ -103,8 +103,13 @@ pub fn edit_metadata(
     dir: &std::path::Path,
     output: &str,
     previous: Option<std::time::SystemTime>,
+    rendered: Option<&serde_json::Value>,
 ) -> ek_core::meta::Extra {
     let mut extra = ek_core::meta::Extra::new();
+    if let Some(recipe) = rendered {
+        extra.insert("recipe".into(), recipe.clone());
+        return extra;
+    }
     let path = dir.join(ek_codex::runner::EDIT_RECIPE);
     if recipe_timestamp(dir).is_some_and(|t| Some(t) != previous) && dir.join(output).is_file() {
         if let Ok(recipe) = ek_imaging::recipe::Recipe::load(&path) {

@@ -29,11 +29,17 @@ Run Cargo commands directly from the repository root.
 
 Import creates an original and metadata. An edit selects a version, follows parent
 links to construct only its branch history, and acquires the photo's processing lock.
-Codex is invoked with JSON events, a workspace-write sandbox, the working directory,
+By default Codex is invoked with JSON events, a workspace-write sandbox, the working directory,
 attached images, and a prompt on stdin. For recipes, Rust validates and renders the
 operation list. Generative output is collected from the working directory or the
 Codex generated-image directory. Success appends a version and makes it current.
 Failures do not intentionally commit a new version.
+
+The [provider router](../crates/ekphrasis/src/providers/mod.rs) selects structured
+or image tasks explicitly. HTTP adapters receive re-encoded pixels and return
+text or inline image bytes. Rust validates and renders direct recipes, preserves
+their operation snapshots and rejects invalid artifacts. Only Codex uses
+generated-file discovery. See [provider configuration](cli.md#ai-providers).
 
 Manual tools use the imaging crate directly. Masked generative fills send a context
 crop and a marked mask, then composite the result into the masked region. Styles

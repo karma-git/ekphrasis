@@ -1,7 +1,7 @@
 use crate::service::{Settings, Styles};
 use ek_codex::prompts::{JUDGE_TEMPLATE, STYLE_APPLY_TEMPLATE};
 use ek_codex::runner::{
-    edit_ops, finish_edit, format_prompt, generated_dir, renderer_arg, Log, Request, NO_RENDERER,
+    edit_ops, format_prompt, renderer_arg, Log, Request, Role, Task, NO_RENDERER,
 };
 use ek_core::meta::{Extra, StyleMeta};
 use ek_core::store::{next_version_n, version, NewVersion};
@@ -256,6 +256,10 @@ impl Batches {
         cancel: CancellationToken,
     ) -> Result<Generated> {
         let settings = Settings::from_style(style).normalized();
+        self.styles.runner.validate(Role::Image)?;
+        if settings.qa {
+            self.styles.runner.validate(Role::Vision)?;
+        }
         let sid = &style.id;
         let sdir = self.styles.root.style_dir(sid)?;
         let pid = batch.lock().unwrap().items[index].pid.clone();
@@ -333,16 +337,27 @@ impl Batches {
             });
             let result = self
                 .styles
-                .run_codex(
-                    Request::new(&dir, prompt, images),
+                .run_ai(
+                    Request::new(&dir, prompt, images).task(Task::Generate {
+                        instruction: format!(
+                            "Edit the first image. {ref_lines}Style: {}\n{steps}\n{feedback_block}",
+                            style.brief
+                        ),
+                        output: name.clone(),
+                    }),
                     cancel.clone(),
                     Some(log.clone()),
                 )
                 .await;
             let run = match result {
                 Ok(run) => {
-                    match finish_edit(&run, &dir, &name, generated_dir().as_deref(), Some(&log)) {
+                    match self
+                        .styles
+                        .runner
+                        .finish(Role::Image, &run, &dir, &name, Some(&log))
+                    {
                         Ok(_) => run,
+                        Err(e) if !self.styles.runner.is_codex(Role::Image) => return Err(e),
                         Err(e) => {
                             last_error = e.to_string();
                             let _ = std::fs::remove_file(&path);
@@ -351,6 +366,9 @@ impl Batches {
                     }
                 }
                 Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                // QA attempts are for rejected images. Resending a failed
+                // request could charge twice if the API already processed it.
+                Err(e) if !self.styles.runner.is_codex(Role::Image) => return Err(e),
                 Err(e) => {
                     last_error = e.to_string();
                     let _ = std::fs::remove_file(&path);
@@ -400,15 +418,16 @@ impl Batches {
                 if let Some((before, after)) = &refs {
                     images.extend([before.clone(), after.clone()]);
                 }
-                let mut request = Request::new(&dir, prompt, images);
+                let mut request = Request::new(&dir, prompt, images).task(Task::Qa);
                 request.sandbox = "read-only".into();
-                match self.styles.run_codex(request, cancel.clone(), None).await {
+                match self.styles.run_ai(request, cancel.clone(), None).await {
                     Ok(run) => {
                         let (score, reason) = judge_reply(&run.last_message);
                         attempt.score = score;
                         attempt.reason = reason;
                     }
                     Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                    Err(e) if !self.styles.runner.is_codex(Role::Vision) => return Err(e),
                     Err(e) => attempt.reason = e.to_string(),
                 }
                 log(&format!(

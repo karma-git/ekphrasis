@@ -20,7 +20,7 @@ use iced::{
 use super::Msg as PhotoMsg;
 use crate::app::Message;
 use crate::cache::{rgba_handle, Picture};
-use crate::ctx::{blocking, Ctx, Res, NO_CODEX};
+use crate::ctx::{blocking, Ctx, Res};
 use crate::geometry::{contain, mask_is_empty, stroke};
 use crate::screens::gallery::muted;
 use crate::theme;
@@ -523,8 +523,10 @@ impl Erase {
             self.info = crate::i18n::tr("Маска пустая: закрасьте кистью или найдите людей.").into();
             return Task::none();
         }
-        if self.engine == Engine::Codex && !ctx.codex_ok {
-            return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+        if self.engine == Engine::Codex && !ctx.capabilities().supports_image_gen {
+            return Task::done(Message::error(
+                ctx.unavailable(ek_codex::runner::Role::Image).into(),
+            ));
         }
         let keep = self
             .labels
@@ -534,7 +536,10 @@ impl Erase {
         let (app, pid) = (ctx.app.clone(), pid.to_owned());
         let engine = match self.engine {
             Engine::Lama => "lama",
-            Engine::Codex => "codex",
+            Engine::Codex if ctx.app.providers.image == ekphrasis::providers::Provider::Codex => {
+                "codex"
+            }
+            Engine::Codex => "provider",
         };
         let (hint, people) = (self.hint.clone(), self.selected.len() as u32);
         Task::perform(
@@ -637,16 +642,16 @@ impl Erase {
             mask = mask.push(text(self.info.as_str()).size(12.0).style(muted));
         }
 
-        let codex_note = if ctx.codex_ok {
+        let codex_note = if ctx.capabilities().supports_image_gen {
             ""
         } else {
-            crate::i18n::tr(" (недоступно: Codex CLI не найден)")
+            ctx.unavailable(ek_codex::runner::Role::Image)
         };
         let fill = column![
             text(crate::i18n::tr("Чем заполнить")).size(crate::theme::HEADING).font(crate::theme::STRONG),
             radio(crate::i18n::tr("LaMa — локально, секунды. Хорошо для неба, стен, травы, асфальта."), Engine::Lama, Some(self.engine), |e| wrap(Msg::Engine(e))).style(theme::radio),
-            radio(crate::trf!("Codex — генеративно, 1–3 мин. Для сложного фона: толпа, архитектура, узоры.{codex_note}", "Codex — generative, 1–3 min. For complex backgrounds: crowds, buildings and patterns.{codex_note}"), Engine::Codex, Some(self.engine), |e| wrap(Msg::Engine(e))).style(theme::radio),
-            text_input(crate::i18n::tr("Подсказка для Codex: что должно быть на месте (необязательно)"), &self.hint).style(crate::theme::input).on_input(|s| wrap(Msg::Hint(s))),
+            radio(crate::trf!("Генеративная заливка через {}. {codex_note}", "Generative fill via {}. {codex_note}", ctx.app.providers.image), Engine::Codex, Some(self.engine), |e| wrap(Msg::Engine(e))).style(theme::radio),
+            text_input(crate::i18n::tr("Что должно быть на месте (необязательно)"), &self.hint).style(crate::theme::input).on_input(|s| wrap(Msg::Hint(s))),
             text(crate::i18n::tr("В обоих случаях меняется только область под маской, остальные пиксели остаются как в оригинале.")).size(crate::theme::SMALL).style(muted),
             super::busy_tip(
                 button(text(crate::trf!("Стереть выделенное → v{next}", "Erase Selection → v{next}")))

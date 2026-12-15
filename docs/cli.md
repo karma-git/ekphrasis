@@ -91,3 +91,59 @@ composited over white. These values help compare similar frames.
 Give 1–64 IDs, optionally followed by `@VERSION`. Omit the version to use the
 current one. Choose 1–8 columns or let the command choose a near-square layout.
 Existing files are protected. Both review commands leave photo versions unchanged.
+
+## AI providers
+
+Ekphrasis uses Codex CLI by default. Choose providers independently in the
+environment of the CLI or MCP server. The Mac app starts with those choices.
+Settings → AI providers lets you save different choices in the Mac profile
+and reopen the library once jobs finish. Restart the app after changing its
+environment. A Finder launch may have a different environment from Terminal.
+
+- `EKPHRASIS_VISION_PROVIDER` selects recipe generation, style compilation,
+  QA and captions. Set `EKPHRASIS_VISION_MODEL` to a multimodal model ID for
+  direct API calls.
+- `EKPHRASIS_IMAGE_PROVIDER` selects generative styles and masked fill.
+  Set `EKPHRASIS_IMAGE_MODEL` to an image-editing model ID for direct APIs.
+- Prompt edits go to the vision provider by default. Direct vision models
+  return recipes rendered locally at full resolution. Set
+  `EKPHRASIS_IMAGE_EDITS=1` to send prompt edits to the image provider instead.
+  A selected Codex runner retains its native choice of recipe or image editing.
+  `edit --model` overrides the model for that one invocation.
+- Use `--engine provider` for the configured generative fill. `--engine codex`
+  requires the selected image provider to be Codex. `--engine lama` stays local.
+
+| Provider value | Roles | Connection |
+| --- | --- | --- |
+| `codex` | Both | Existing Codex CLI and login |
+| `openai` | Both | `OPENAI_API_KEY`, Chat Completions or Images Edits (e.g. `gpt-image-1`) |
+| `anthropic` | Vision | `ANTHROPIC_API_KEY`, Messages |
+| `gemini` | Both | `GEMINI_API_KEY`, generateContent with a bare model ID |
+| `openai-compatible` | Vision | `EKPHRASIS_OPENAI_BASE_URL` including the API prefix (e.g. `https://example.org/v1`), optional `EKPHRASIS_COMPATIBLE_API_KEY` |
+| `ollama` | Vision | Local OpenAI-compatible endpoint at `127.0.0.1:11434/v1` |
+| `lm-studio` | Vision | Local OpenAI-compatible endpoint at `127.0.0.1:1234/v1` |
+| `off` | Either | Explicitly disable the role |
+| `antigravity` | Unavailable | [MCP client](mcp.md) discovery verified. Execution disabled pending image and permission tests. |
+
+For local recipe edits with a vision model already installed in Ollama, replace
+`MODEL_ID` with that model's name.
+
+```sh
+export EKPHRASIS_VISION_PROVIDER=ollama
+export EKPHRASIS_VISION_MODEL=MODEL_ID
+export EKPHRASIS_IMAGE_PROVIDER=off
+ekphrasis --json doctor
+ekphrasis edit PHOTO_ID "Warm the midtones"
+```
+
+The `capabilities` row reports per-task flags. Checks validate configuration
+without a model call. Confirm model access, format support and billing with
+your provider. Missing or unsupported features fail on the selected provider.
+Local tools, compiled recipes, LUTs and exports remain available.
+
+Generative batches remember the selected image service, endpoint and model
+in the batch digest. This also covers the vision service when QA is enabled.
+Restore those settings to approve, resume or retry an existing batch. To change
+providers, start a new batch. Rotating an API key does not invalidate a batch.
+QA may trigger additional paid generations after a low score. A failed direct
+API request stops work on that photo until you retry.

@@ -52,6 +52,7 @@ impl CodexRunner for Fake {
             };
             std::fs::write(request.workdir.join("style.json"), spec)?;
             Ok(CodexRun {
+                recipe: None,
                 thread_id: None,
                 last_message: "compiled".into(),
                 returncode: Some(self.exit),
