@@ -744,11 +744,9 @@ impl StyleScreen {
                     .height(140)
                     .placeholder(crate::i18n::tr("По одному шагу на строку"))
                     .on_action(|a| wrap(Msg::EditSteps(a))),
-                text(crate::i18n::tr(
-                    "Изменённые шаги заново компилируются через Codex."
-                ))
-                .size(crate::theme::SMALL)
-                .style(muted),
+                text(crate::i18n::tr("ИИ заново скомпилирует изменённые шаги."))
+                    .size(crate::theme::SMALL)
+                    .style(muted),
                 row![
                     button(text(crate::i18n::tr("Сохранить")))
                         .style(theme::primary)

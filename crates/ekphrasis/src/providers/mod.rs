@@ -89,6 +89,7 @@ pub struct Config {
 pub struct Capabilities {
     pub supports_recipes: bool,
     pub supports_image_gen: bool,
+    pub supports_inpainting: bool,
     pub supports_qa: bool,
     pub supports_captions: bool,
     pub supports_edits: bool,
@@ -119,9 +120,6 @@ impl Config {
         match self.provider(role) {
             Provider::Codex if codex_found => Ok(()),
             Provider::Codex => Err(Error::Provider("codex CLI not found on PATH".into())),
-            Provider::Off => Err(Error::Provider("AI provider explicitly disabled".into())),
-            Provider::Unknown => Err(Error::Provider("Unknown AI provider".into())),
-            Provider::Antigravity => Err(Error::Provider("Antigravity supports MCP discovery. Its execution backend is disabled pending image and permission verification.".into())),
             provider => http::Api::new(provider, self.image_role(role), None).map(|_| ()),
         }
     }
@@ -134,6 +132,7 @@ impl Config {
             supports_qa: vision,
             supports_captions: vision,
             supports_image_gen: image,
+            supports_inpainting: image,
             supports_edits: if self.image_edits { image } else { vision },
         }
     }
@@ -196,7 +195,6 @@ impl Runner for ProviderRunner {
             if self.is_codex(role) {
                 return self.codex.run(req, cancel, log).await;
             }
-            self.validate(role)?;
             let provider = self.config.provider(role);
             let image = self.config.image_role(role);
             let api = http::Api::new(provider, image, req.model.as_deref())?;
@@ -204,10 +202,18 @@ impl Runner for ProviderRunner {
                 log(&format!("Sending request to {provider}"));
             }
             let started = SystemTime::now();
+            let execute = async {
+                let images = prepare_images(&req, image).await?;
+                if image {
+                    run_image(&api, &req, task, images).await
+                } else {
+                    run_structured(&api, &req, task, images, self.segmenter.as_ref()).await
+                }
+            };
             let (reply, recipe) = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Err(Error::Cancelled("Cancelled".into())),
-                reply = run_direct(&api, &req, task, image, self.segmenter.as_ref()) => reply?,
+                reply = execute => reply?,
             };
             Ok(CodexRun {
                 last_message: reply,
@@ -242,16 +248,10 @@ fn parse_reply(text: &str) -> Result<Value> {
         .map_err(|_| Error::Provider("Expected a complete JSON response".into()))
 }
 
-async fn run_direct(
-    api: &(impl VisionProvider + ImageProvider),
-    req: &Request,
-    task: &Task,
-    image: bool,
-    segmenter: &dyn Segmenter,
-) -> Result<(String, Option<Value>)> {
+async fn prepare_images(req: &Request, image: bool) -> Result<Vec<Vec<u8>>> {
     // Re-encode without filenames or metadata. Only structured tasks use thumbnails.
     let paths = req.images.clone();
-    let images = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         paths
             .iter()
             .map(|path| {
@@ -268,27 +268,41 @@ async fn run_direct(
             .collect::<Result<Vec<_>>>()
     })
     .await
-    .map_err(|_| Error::Provider("Failed to prepare images".into()))??;
+    .map_err(|_| Error::Provider("Failed to prepare images".into()))?
+}
 
-    if image {
-        let (instruction, output) = match task {
-            Task::Generate {
-                instruction,
-                output,
-            }
-            | Task::Edit {
-                instruction,
-                output,
-            } => (instruction, output.as_str()),
-            Task::Inpaint { instruction } => (instruction, "fill_out.png"),
-            _ => return Err(Error::Provider("Expected an image task".into())),
-        };
-        let bytes = api.edit(instruction.clone(), images).await?;
-        let pixels = image::load_from_memory(&bytes)
-            .map_err(|_| Error::Provider("Invalid generated image".into()))?;
-        save_png(&req.workdir, output, &pixels)?;
-        return Ok(("Generated image".into(), None));
-    }
+async fn run_image(
+    api: &impl ImageProvider,
+    req: &Request,
+    task: &Task,
+    images: Vec<Vec<u8>>,
+) -> Result<(String, Option<Value>)> {
+    let (instruction, output) = match task {
+        Task::Generate {
+            instruction,
+            output,
+        }
+        | Task::Edit {
+            instruction,
+            output,
+        } => (instruction, output.as_str()),
+        Task::Inpaint { instruction } => (instruction, "fill_out.png"),
+        _ => return Err(Error::Provider("Expected an image task".into())),
+    };
+    let bytes = api.edit(instruction.clone(), images).await?;
+    let pixels = image::load_from_memory(&bytes)
+        .map_err(|_| Error::Provider("Invalid generated image".into()))?;
+    save_png(&req.workdir, output, &pixels)?;
+    Ok(("Generated image".into(), None))
+}
+
+async fn run_structured(
+    api: &impl VisionProvider,
+    req: &Request,
+    task: &Task,
+    images: Vec<Vec<u8>>,
+    segmenter: &dyn Segmenter,
+) -> Result<(String, Option<Value>)> {
     let prompt = match task {
         Task::Caption | Task::Qa => req.prompt.clone(),
         Task::Edit { instruction, .. } => format!("Return only JSON with non-empty ops and a short summary. Use this recipe schema. No external files or LUTs. {}\nPhoto edit: {instruction}", ek_codex::runner::edit_ops()),

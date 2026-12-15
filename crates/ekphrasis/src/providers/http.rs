@@ -49,6 +49,12 @@ impl Api {
         image: bool,
         model_override: Option<&str>,
     ) -> Result<Self> {
+        match provider {
+            Provider::Off => return Err(Error::Provider("AI provider explicitly disabled".into())),
+            Provider::Unknown => return Err(Error::Provider("Unknown AI provider".into())),
+            Provider::Antigravity => return Err(Error::Provider("Antigravity supports MCP discovery. Its execution backend is disabled pending image and permission verification.".into())),
+            _ => {}
+        }
         if image && !matches!(provider, Provider::Openai | Provider::Gemini) {
             return Err(Error::Provider(format!(
                 "{provider} cannot generate images"
@@ -107,7 +113,15 @@ impl Api {
     }
 
     fn post(&self) -> Result<RequestBuilder> {
-        let client = Client::builder()
+        let mut builder = Client::builder();
+        if matches!(
+            self.endpoint.host_str(),
+            Some("localhost" | "127.0.0.1" | "[::1]")
+        ) {
+            // Loopback photos must never go through an outbound proxy.
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(180))
@@ -150,6 +164,22 @@ impl Api {
     }
 
     fn text(&self, data: &Value) -> Result<String> {
+        let incomplete = match self.provider {
+            Provider::Anthropic => data["stop_reason"]
+                .as_str()
+                .is_some_and(|s| s != "end_turn"),
+            Provider::Gemini => data["candidates"][0]["finishReason"]
+                .as_str()
+                .is_some_and(|s| s != "STOP"),
+            _ => data["choices"][0]["finish_reason"]
+                .as_str()
+                .is_some_and(|s| s != "stop"),
+        };
+        if incomplete {
+            return Err(Error::Provider(
+                "Provider returned incomplete output".into(),
+            ));
+        }
         let text = match self.provider {
             Provider::Anthropic => data["content"]
                 .as_array()

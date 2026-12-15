@@ -96,6 +96,7 @@ pub fn translate(language: Language, s: &str) -> &str {
 "Отменить и сменить" => "Cancel Jobs and Switch",
 "Не менять" => "Keep Folder",
 "Дождаться" => "Wait",
+"Что должно быть на месте (необязательно)" => "What should replace the area (optional)",
 "Заново скомпилировать стиль через ИИ" => "Recompile style using AI",
 "🎨 Генерация по эталону и описанию" => "🎨 Generate from reference and description",
 "Описание стиля для ИИ" => "Style description for AI",

@@ -282,6 +282,9 @@ impl CodexRunner for ProcessRunner {
                 .arg(&req.workdir)
                 .current_dir(&req.workdir)
                 .env_remove("OPENAI_API_KEY")
+                .env_remove("ANTHROPIC_API_KEY")
+                .env_remove("GEMINI_API_KEY")
+                .env_remove("EKPHRASIS_COMPATIBLE_API_KEY")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
