@@ -180,6 +180,18 @@ impl Runner for ProviderRunner {
         self.config.validate(role, which::which("codex").is_ok())
     }
 
+    fn batch_route(&self, role: Role) -> Result<Option<String>> {
+        if self.is_codex(role) {
+            return Ok(None);
+        }
+        let api = http::Api::new(
+            self.config.provider(role),
+            self.config.image_role(role),
+            None,
+        )?;
+        Ok(Some(api.route()))
+    }
+
     fn run<'a>(
         &'a self,
         req: Request,
