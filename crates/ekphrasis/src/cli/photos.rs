@@ -43,13 +43,21 @@ pub fn run(app: &App, out: &Out, cmd: PhotosCmd) -> ek_core::Result<()> {
                 || photos.iter().map(summary).collect(),
             );
         }
-        PhotosCmd::Import { files } => {
+        PhotosCmd::Relink { id, path } => {
+            let meta = app.root.relink(app.jobs.locks(), &id, &path)?;
+            out.print(|| format!("✓ {id}  {}", path.display()), || json!(meta));
+        }
+        PhotosCmd::Import { files, reference } => {
             let mut results = Vec::new();
             for path in &files {
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                if reference {
+                    results.push(ekphrasis::service::reference_photo(app, path)?);
+                    continue;
+                }
                 let reader = BufReader::new(File::open(path)?);
                 results.extend(app.root.import_uploads([(name.as_str(), reader)])?);
             }
@@ -78,6 +86,13 @@ pub fn run(app: &App, out: &Out, cmd: PhotosCmd) -> ek_core::Result<()> {
                         "{}  {}  {}×{}",
                         meta.id, meta.name, meta.size.0, meta.size.1
                     )];
+                    if let Some(path) = meta.extra.get("reference").and_then(|r| r["path"].as_str())
+                    {
+                        lines.push(format!("Reference: {path}"));
+                        if !std::path::Path::new(path).is_file() {
+                            lines.push(format!("Missing original. Use photos relink {id} <path>"));
+                        }
+                    }
                     for v in &meta.versions {
                         let mark = if v.n == meta.current { "*" } else { " " };
                         let parent = v.parent.map_or("—".into(), |p| format!("v{p}"));

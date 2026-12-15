@@ -23,8 +23,7 @@ pub fn open_version(
         None => current_version(&meta)?,
     }
     .clone();
-    let image =
-        image::open(root.photo_dir(pid)?.join(&v.file)).map_err(|e| Error::Image(e.to_string()))?;
+    let image = root.version_image(pid, &v.file)?;
     Ok((meta, v, image))
 }
 

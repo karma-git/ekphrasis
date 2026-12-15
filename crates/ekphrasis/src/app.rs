@@ -44,11 +44,12 @@ impl App {
             Box::new(move |ctx, meta, base, out| {
                 let dir = root.photo_dir(&meta.id)?;
                 let history = branch_history(meta, base.n)?;
+                let input = root.version_input(&meta.id, &base.file)?;
                 let scratch = crate::service::recipe_timestamp(&dir);
                 let request = Request::new(
                     &dir,
-                    edit_prompt(&base.file, out, &text, &history, renderer().as_deref()),
-                    vec![dir.join(&base.file)],
+                    edit_prompt(input.file(), out, &text, &history, renderer().as_deref()),
+                    vec![input.path().to_owned()],
                 );
                 let sink = ctx.clone();
                 let log: Log = Arc::new(move |line| sink.log(line));

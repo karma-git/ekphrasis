@@ -4,8 +4,7 @@ use ek_core::store::Root;
 use ek_core::Result;
 
 fn signature(root: &Root, item: &BatchItem) -> Result<[f64; 18]> {
-    let path = root.photo_dir(&item.pid)?.join(&item.base_file);
-    let image = ek_imaging::preview::open_image(&path)?;
+    let image = root.version_image(&item.pid, &item.base_file)?;
     let metrics = ek_imaging::review::analyze(&image.thumbnail(96, 96));
     let mut features = [0.; 18];
     features[0] = metrics.mean_luma / 255.;

@@ -199,8 +199,16 @@ impl Post {
         self.preview_pending = false;
         Task::perform(
             blocking(move || {
-                let path = source_path(&root, &photo)?;
-                let im = match crate::native_preview::jpeg(&path, 1200) {
+                let file = version_file(&root, &photo)?;
+                let preview = if file == ek_core::reference::REFERENCE_FILE {
+                    None
+                } else {
+                    let path = root
+                        .version_path(&photo.id, &file)
+                        .map_err(crate::ctx::text)?;
+                    crate::native_preview::jpeg(&path, 1200)
+                };
+                let im = match preview {
                     Some(im) => DynamicImage::ImageRgba8(im),
                     None => load(&root, &photo)?,
                 };
@@ -317,10 +325,16 @@ impl Post {
                 return Task::perform(
                     async move {
                         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-                        let mut paths = vec![];
+                        let mut inputs = vec![];
                         for photo in &draft.photos {
-                            paths.push(source_path(&app.root, photo)?);
+                            let file = version_file(&app.root, photo)?;
+                            inputs.push(
+                                app.root
+                                    .version_input(&photo.id, &file)
+                                    .map_err(crate::ctx::text)?,
+                            );
                         }
+                        let paths = inputs.iter().map(|input| input.path().to_owned()).collect();
                         let language = if crate::i18n::language() == crate::i18n::Language::Russian
                         {
                             "Russian"
@@ -550,21 +564,14 @@ impl Post {
         .into()
     }
 }
-fn source_path(root: &Root, photo: &Photo) -> Res<PathBuf> {
-    let meta = root.load_meta(&photo.id).map_err(|e| e.to_string())?;
-    let version = version(&meta, photo.version).map_err(|e| e.to_string())?;
-    Ok(root
-        .photo_dir(&photo.id)
-        .map_err(|e| e.to_string())?
-        .join(&version.file))
+fn version_file(root: &Root, photo: &Photo) -> Res<String> {
+    let meta = root.load_meta(&photo.id).map_err(crate::ctx::text)?;
+    let v = version(&meta, photo.version).map_err(crate::ctx::text)?;
+    Ok(v.file.clone())
 }
 fn load(root: &Root, photo: &Photo) -> Res<DynamicImage> {
-    let path = source_path(root, photo)?;
-    ek_core::upload::decode_oriented(
-        std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?),
-        ek_core::upload::MAX_PIXELS,
-    )
-    .ok_or_else(|| "Cannot decode photo".into())
+    root.version_image(&photo.id, &version_file(root, photo)?)
+        .map_err(crate::ctx::text)
 }
 /// x/y position ranges from left/top (0) to right/bottom (1).
 pub fn render(im: &DynamicImage, photo: &Photo, dimensions: (u32, u32)) -> DynamicImage {

@@ -15,6 +15,8 @@ type Library = (Vec<StyleMeta>, Vec<(String, String)>);
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    ImportLut,
+    Imported(Res<Option<String>>),
     Loaded(Res<Library>),
     Name(String),
     Steps(text_editor::Action),
@@ -105,6 +107,27 @@ impl StylesScreen {
                 self.steps = text_editor::Content::with_text(&body);
                 Task::none()
             }
+            Msg::ImportLut => {
+                let app = ctx.app.clone();
+                Task::perform(
+                    async move {
+                        let Some(file) = rfd::AsyncFileDialog::new()
+                            .add_filter("3D LUT", &["cube"])
+                            .pick_file()
+                            .await
+                        else {
+                            return Ok(None);
+                        };
+                        let path = file.path().to_owned();
+                        blocking(move || app.styles.import_lut(&path, None).map(|s| Some(s.id)))
+                            .await
+                    },
+                    |r| wrap(Msg::Imported(r)),
+                )
+            }
+            Msg::Imported(Ok(Some(id))) => Task::done(Message::Nav(Route::Style(id))),
+            Msg::Imported(Ok(None)) => Task::none(),
+            Msg::Imported(Err(e)) => Task::done(Message::error(e)),
             Msg::Create => {
                 if !ctx.codex_ok {
                     return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
@@ -223,9 +246,19 @@ impl StylesScreen {
         .width(420)
         .style(theme::card);
         column![
-            text(crate::i18n::tr("Стили"))
-                .size(crate::theme::TITLE)
-                .font(crate::theme::STRONG),
+            row![
+                text(crate::i18n::tr("Стили"))
+                    .size(crate::theme::TITLE)
+                    .font(crate::theme::STRONG),
+                space::horizontal(),
+                button(text(crate::i18n::choose(
+                    "Импорт LUT (.cube)…",
+                    "Import LUT (.cube)…"
+                )))
+                .style(theme::secondary)
+                .on_press(wrap(Msg::ImportLut)),
+            ]
+            .align_y(Alignment::Center),
             row![
                 scrollable(list).height(Length::Fill).width(Length::Fill),
                 form

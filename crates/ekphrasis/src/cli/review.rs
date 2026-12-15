@@ -42,7 +42,7 @@ pub fn sheet(
         })
         .collect::<Result<Vec<_>>>()?;
     let sheet = contact_sheet(root, &frames, columns)?;
-    let path = write_new(output, &encode(&sheet.image, Format::Jpeg, 85, None)?)?;
+    let path = write_new(root, output, &encode(&sheet.image, Format::Jpeg, 85, None)?)?;
     out.print(
         || path.display().to_string(),
         || json!({"path":path, "frames":sheet.frames, "mime":"image/jpeg"}),
