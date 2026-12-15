@@ -82,19 +82,25 @@ pub fn apply_operations(
     }
 }
 
+/// Compare file timestamps with each other, keeping filesystem time granularity.
+pub fn recipe_timestamp(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    let meta = dir
+        .join(ek_codex::runner::EDIT_RECIPE)
+        .symlink_metadata()
+        .ok()?;
+    meta.is_file().then(|| meta.modified().ok()).flatten()
+}
+
 /// Capture a precise one-off recipe before the runner removes its scratch
 /// file. Exclude stale files and generated-image fallback runs.
 pub fn edit_metadata(
     dir: &std::path::Path,
     output: &str,
-    started: std::time::SystemTime,
+    previous: Option<std::time::SystemTime>,
 ) -> ek_core::meta::Extra {
     let mut extra = ek_core::meta::Extra::new();
     let path = dir.join(ek_codex::runner::EDIT_RECIPE);
-    let fresh = path
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= started));
-    if fresh && dir.join(output).is_file() {
+    if recipe_timestamp(dir).is_some_and(|t| Some(t) != previous) && dir.join(output).is_file() {
         if let Ok(recipe) = ek_imaging::recipe::Recipe::load(&path) {
             extra.insert("recipe".into(), recipe.snapshot());
         }

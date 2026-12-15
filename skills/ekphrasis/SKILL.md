@@ -22,7 +22,7 @@ Use the connected Ekphrasis MCP server. For setup, print a client entry with
 
 # Make a local edit
 
-Use `apply_recipe` with a self-contained recipe. Operations run in order.
+Use `apply_recipe` with a self-contained recipe. Auto-normalization runs first, followed by the remaining operations in order.
 Each successful call creates a version. When refining the same look, reuse
 the original base to avoid compounding earlier edits.
 
@@ -32,6 +32,13 @@ the original base to avoid compounding earlier edits.
 
 - Use 1–64 ops. Keep exposure within −2 to +2 EV and other `adjust`
   parameters within −100 to +100.
+- Use `auto_normalize` once for per-frame exposure and white balance
+  (`strength` 0–1). Use `clarity` or `dehaze` with `amount` from −1 to +1.
+- For `hsl`, set `bands` such as `{"orange":{"hue":5,"saturation":10,"luminance":8}}`.
+  Hue shifts use degrees (±180), saturation and luminance use ±100.
+- Color and light ops can include `"mask":"subject"`, `"mask":"people"` or
+  `"mask":{"target":"background","feather":4,"invert":false}`. First use
+  may download ONNX models. Empty detections skip the operation.
 - For `curves`, use 2–32 [x,y] pairs on 0–1 per channel. For `bw`, use
   strength 0–1. Use −1 to +1 for vignette amount and 0–1 for grain amount.
 - For `crop` use normalized `x`, `y`, `w`, `h`. Use ±45° for `straighten`

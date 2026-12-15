@@ -540,6 +540,15 @@ impl Styles {
             match check {
                 Ok(()) => {}
                 Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                // A missing model must not turn a selective local style into a
+                // potentially billable generative batch.
+                Err(e)
+                    if spec["ops"]
+                        .as_array()
+                        .is_some_and(|ops| ops.iter().any(|op| op.get("mask").is_some())) =>
+                {
+                    return Err(e)
+                }
                 Err(e) => {
                     self.log(
                         &sid,

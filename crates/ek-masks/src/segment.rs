@@ -15,13 +15,10 @@ pub fn recipe_mask(
     match source {
         MaskSource::Subject => subject_mask(engine, im, None),
         MaskSource::People => {
-            let (mut labels, _) = people_instances(engine, im, None)?;
-            for label in labels.iter_mut() {
-                if *label != 0 {
-                    *label = 255;
-                }
+            if detect_people(engine, im, 0.35, None)?.is_empty() {
+                return Ok(GrayImage::new(im.width(), im.height()));
             }
-            Ok(labels)
+            people_mask(engine, im, None)
         }
     }
 }
