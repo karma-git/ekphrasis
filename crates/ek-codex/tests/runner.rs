@@ -3,7 +3,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use ek_codex::runner::{
     edit_prompt, finish_edit, CodexRun, CodexRunner, Log, ProcessRunner, Request,
@@ -130,21 +130,21 @@ fn fallback_is_fresh_and_uses_thread_directory() {
     let t = fixture_root();
     let dir = t.path().join("generated");
     std::fs::create_dir_all(dir.join("thread")).unwrap();
+    let image = dir.join("thread/image.png");
+    std::fs::copy(t.path().join("data/a1b2c3d4e5f6/v1.png"), &image).unwrap();
+    // Filesystem timestamps can be coarser than the system clock. Exercise
+    // both sides of the freshness boundary with the recorded timestamp.
+    let modified = image.metadata().unwrap().modified().unwrap();
     let run = CodexRun {
         thread_id: Some("thread".into()),
         last_message: "".into(),
         returncode: Some(0),
-        started: SystemTime::now(),
+        started: modified,
         log: vec![],
     };
-    std::fs::write(
-        dir.join("thread/image.png"),
-        std::fs::read(t.path().join("data/a1b2c3d4e5f6/v1.png")).unwrap(),
-    )
-    .unwrap();
     assert!(finish_edit(&run, t.path(), "out.png", Some(&dir), None).is_ok());
     let future = CodexRun {
-        started: SystemTime::now() + Duration::from_secs(10),
+        started: modified + Duration::from_secs(1),
         ..run
     };
     assert!(finish_edit(&future, t.path(), "missing.png", Some(&dir), None).is_err());
