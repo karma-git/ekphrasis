@@ -11,6 +11,12 @@ and save the result as a style for your next photos.
 [Download for Apple Silicon](https://github.com/karma-git/ekphrasis/releases)
 and [[installation#download-for-apple-silicon|verify your download]].
 
+![The Mac editor with a launch photo and four versions](screens/photo.png)
+
+The thumbnails show two branches from the original **v0**. The color edit
+**v1** and monochrome **v2** share the same starting point. Selecting **v1**
+and adding a vignette creates **v3** while keeping both earlier edits.
+
 ## Start here
 
 1. [[installation|Install Ekphrasis]] and choose a folder for your photo library.
@@ -21,6 +27,13 @@ and [[installation#download-for-apple-silicon|verify your download]].
 ## See one recipe across three photos
 
 “Warm the highlights, keep the shadows blue and add a subtle film grain.”
+
+Save the edit as **Dusk on film**. Compare the original with the reference
+and choose which photos to process. This example uses a local recipe, so
+you can try it without a Codex account.
+
+![Dusk on film with before and after previews and batch options](screens/style.png)
+
 The first row shows the originals. The second shows the same
 [[recipes|style recipe]] rendered on each frame.
 

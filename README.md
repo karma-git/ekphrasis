@@ -13,6 +13,12 @@ and [verify the checksum before opening](docs/installation.md#download-for-apple
 The app is ad-hoc signed and has no Apple notarization.
 There is no web UI or built-in HTTP server.
 
+![The Mac editor with a launch photo and four versions](site/content/screens/photo.png)
+
+The thumbnails show two branches from the original **v0**. The color edit
+**v1** and monochrome **v2** share the same starting point. Selecting **v1**
+and adding a vignette creates **v3** while keeping both earlier edits.
+
 ## What it does
 
 - **Natural-language editing** uses your selected AI provider. Precise edits use
@@ -39,6 +45,12 @@ Check account limits and [privacy](docs/privacy.md) before sending photos.
 ## One recipe, three photos
 
 > Warm the highlights, keep the shadows blue and add a subtle film grain.
+
+Save the edit as **Dusk on film**. Compare the original with the reference
+and choose which photos to process. This example uses a local recipe, so
+you can try it without a Codex account.
+
+![Dusk on film with before and after previews and batch options](site/content/screens/style.png)
 
 The first row shows each original. The second shows the result of the same
 [example recipe](scripts/release/sample.json) on each image. The CLI

@@ -7,7 +7,7 @@ import shutil
 SITE = Path(__file__).resolve().parents[1]
 REPO = SITE.parent
 GUIDES = ("installation", "user-guide", "cli", "mcp", "recipes", "privacy")
-SCREENSHOTS = ("series.jpg",)
+SCREENSHOTS = ("photo.png", "style.png", "series.jpg")
 
 
 def stage():
