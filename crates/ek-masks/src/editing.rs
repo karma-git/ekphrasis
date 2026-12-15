@@ -1,7 +1,7 @@
 use crate::morphology::{crop_box, dilate, label_components, protect};
 use crate::runtime::{Log, Segmenter, TensorData};
 use crate::segment::subject_mask;
-use ek_codex::runner::{finish_edit, generated_dir, CodexRunner, Log as CodexLog, Request};
+use ek_codex::runner::{CodexRunner, Log as CodexLog, Request, Role, Task};
 use ek_core::{Error, Result};
 use ek_imaging::geometry::py_round;
 use ek_imaging::resample::{resize_gray, resize_rgb, Filter};
@@ -260,19 +260,13 @@ pub async fn codex_fill(
             temp.path().join("fill_src.png"),
             temp.path().join("fill_mask.png"),
         ],
-    );
+    ).task(Task::Inpaint { instruction: format!("Edit the first image. The second image marks the removal area in magenta. Replace it with a natural continuation of its surroundings. Preserve framing and composition. Never return the magenta overlay. {hint}") });
     let (cancel, log) = control;
     let run = runner.run(req, cancel.clone(), log.clone()).await?;
     if cancel.is_cancelled() {
         return Err(Error::Cancelled("Отменено".into()));
     }
-    let generated = finish_edit(
-        &run,
-        temp.path(),
-        "fill_out.png",
-        generated_dir().as_deref(),
-        log.as_ref(),
-    )?;
+    let generated = runner.finish(Role::Image, &run, temp.path(), "fill_out.png", log.as_ref())?;
     let fill = image::open(generated)
         .map_err(|e| Error::Image(e.to_string()))?
         .to_rgb8();

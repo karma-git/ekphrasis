@@ -156,7 +156,10 @@ pub struct State {
 }
 
 /// Prepare `root` and create the shared `App`.
-pub async fn boot_root(root: PathBuf) -> Res<Booted> {
+pub async fn boot_root(
+    root: PathBuf,
+    providers: Option<ekphrasis::providers::Config>,
+) -> Res<Booted> {
     blocking(move || {
         let prepared = bootstrap::prepare(&root)?;
         let warnings = prepared
@@ -168,7 +171,10 @@ pub async fn boot_root(root: PathBuf) -> Res<Booted> {
                 }
             })
             .collect();
-        let app = App::new(prepared.root)?;
+        let app = App::with_providers(
+            prepared.root,
+            providers.unwrap_or_else(ekphrasis::providers::Config::from_env),
+        )?;
         Ok(Booted {
             app,
             lock: Arc::new(prepared.lock),
@@ -271,7 +277,7 @@ impl State {
         let task = match s.settings.root.clone().filter(|r| r.is_dir()) {
             Some(root) => {
                 s.screen = Screen::Loading;
-                Task::perform(boot_root(root), Message::Booted)
+                Task::perform(boot_root(root, s.settings.providers), Message::Booted)
             }
             None => Task::none(),
         };
@@ -403,7 +409,7 @@ impl State {
         self.modal = None;
         self.ctx = None;
         self._lock = Arc::new(None);
-        Task::perform(boot_root(root), Message::Booted)
+        Task::perform(boot_root(root, self.settings.providers), Message::Booted)
     }
 
     fn import(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
@@ -425,6 +431,8 @@ impl State {
         match message {
             Message::Booted(Ok(b)) => {
                 let codex_ok = which::which("codex").is_ok();
+                let needs_codex = [b.app.providers.vision, b.app.providers.image]
+                    .contains(&ekphrasis::providers::Provider::Codex);
                 let cache_dir = settings::cache_dir();
                 self.ctx = Some(Ctx {
                     app: b.app,
@@ -436,7 +444,7 @@ impl State {
                 for w in b.warnings {
                     self.banner(BannerKind::Warning, w);
                 }
-                if !codex_ok {
+                if needs_codex && !codex_ok {
                     self.banner(
                         BannerKind::Warning,
                         crate::i18n::tr(crate::ctx::NO_CODEX).into(),
@@ -717,6 +725,33 @@ impl State {
                     ctx.codex_ok = which::which("codex").is_ok();
                 }
                 settings_screen::run_checks(&ctx)
+            }
+            S::Vision(provider) => {
+                s.providers.vision = provider;
+                Task::none()
+            }
+            S::Image(provider) => {
+                s.providers.image = provider;
+                Task::none()
+            }
+            S::ImageEdits(enabled) => {
+                s.providers.image_edits = enabled;
+                Task::none()
+            }
+            S::SaveProviders => {
+                if running(&ctx) > 0 {
+                    return Task::done(Message::error(crate::trf!(
+                        "Дождитесь завершения задач",
+                        "Wait for running jobs to finish"
+                    )));
+                }
+                let mut next = self.settings.clone();
+                next.providers = Some(s.providers);
+                if let Err(e) = next.save(&self.settings_dir) {
+                    return Task::done(Message::error(e.to_string()));
+                }
+                self.settings = next;
+                self.switch_root(ctx.app.root.base().to_owned())
             }
             S::ChangeRoot => Task::perform(pick_folder(), Message::RootChosen),
         }

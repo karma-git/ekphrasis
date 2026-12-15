@@ -3,9 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use ek_codex::runner::{
-    edit_prompt, finish_edit, generated_dir, CodexRunner, Log, ProcessRunner, Request,
-};
+use ek_codex::runner::{edit_prompt, Log, Request, Role, Task};
 use ek_core::store::{branch_history, current_version, next_version_n, version, NewVersion};
 use ek_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
@@ -49,7 +47,11 @@ pub async fn run(
             crate::app::renderer().as_deref(),
         ),
         vec![dir.join(&base.file)],
-    );
+    )
+    .task(Task::Edit {
+        instruction: prompt.trim().into(),
+        output: name.clone(),
+    });
     request.model = model;
     let log: Log = Arc::new(|line| eprintln!("{line}"));
     let cancel = CancellationToken::new();
@@ -60,13 +62,15 @@ pub async fn run(
         }
     });
     let result = async {
-        let run = ProcessRunner::default()
+        let run = app
+            .runner
             .run(request, cancel.clone(), Some(Arc::clone(&log)))
             .await?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled("Отменено".into()));
         }
-        finish_edit(&run, &dir, &name, generated_dir().as_deref(), Some(&log))?;
+        app.runner
+            .finish(Role::Edit, &run, &dir, &name, Some(&log))?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled("Отменено".into()));
         }

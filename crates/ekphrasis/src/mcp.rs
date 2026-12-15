@@ -299,12 +299,12 @@ impl McpServer {
 pub fn definitions() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let integer = json!({"type":"integer","minimum":0});
-    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
+    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex","provider"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
     [
         ("list_photos","List photos and version trees","",""),
         ("show_photo","Show a photo and its branch history","id","id"),
         ("import_photo","Import an image from an absolute path","path","path"),
-        ("edit_photo","Start a Codex edit; poll job_status","id prompt from","id prompt"),
+        ("edit_photo","Start an AI edit; poll job_status","id prompt from","id prompt"),
         ("apply_tools","Apply local geometry and adjustments","id ops from","id ops"),
         ("auto_adjust","Apply automatic adjustments","id from","id"),
         ("smart_crop","Apply a smart crop, aspect W:H","id aspect from","id aspect"),

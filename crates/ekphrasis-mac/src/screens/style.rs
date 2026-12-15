@@ -13,7 +13,7 @@ use iced::widget::{
 use iced::{Alignment, ContentFit, Element, Length, Task};
 
 use crate::app::{Message, Route};
-use crate::ctx::{blocking, Ctx, Res, NO_CODEX};
+use crate::ctx::{blocking, Ctx, Res};
 use crate::screens::gallery::muted;
 use crate::screens::styles::status_label;
 use crate::theme;
@@ -210,8 +210,10 @@ impl StyleScreen {
                 }
             }
             Msg::Recompile => {
-                if !ctx.codex_ok {
-                    return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+                if !ctx.capabilities().supports_recipes {
+                    return Task::done(Message::error(
+                        ctx.unavailable(ek_codex::runner::Role::Vision).into(),
+                    ));
                 }
                 Task::perform(
                     blocking(move || ekphrasis::service::start_compile(&app, &sid)),
@@ -318,10 +320,12 @@ impl StyleScreen {
                     .map(str::trim)
                     .filter(|l| !l.is_empty())
                     .collect();
-                if !ctx.codex_ok
+                if !ctx.capabilities().supports_recipes
                     && new != d.style.steps.iter().map(String::as_str).collect::<Vec<_>>()
                 {
-                    return Task::done(Message::error(crate::i18n::tr(NO_CODEX).into()));
+                    return Task::done(Message::error(
+                        ctx.unavailable(ek_codex::runner::Role::Vision).into(),
+                    ));
                 }
                 let name = name.clone();
                 self.working = true;
@@ -475,11 +479,15 @@ impl StyleScreen {
             head = head.push(crate::screens::photo::tip(
                 button(text(crate::i18n::tr("Перекомпилировать")))
                     .style(theme::secondary)
-                    .on_press_maybe(ctx.codex_ok.then_some(wrap(Msg::Recompile))),
-                if ctx.codex_ok {
-                    crate::i18n::tr("Заново попросить Codex построить пайплайн")
+                    .on_press_maybe(
+                        ctx.capabilities()
+                            .supports_recipes
+                            .then_some(wrap(Msg::Recompile)),
+                    ),
+                if ctx.capabilities().supports_recipes {
+                    crate::i18n::tr("Заново скомпилировать стиль через ИИ")
                 } else {
-                    crate::i18n::tr(NO_CODEX)
+                    ctx.unavailable(ek_codex::runner::Role::Vision)
                 },
             ));
         }
@@ -584,10 +592,10 @@ impl StyleScreen {
                 d.has_lut,
             ));
             kinds = kinds.push(kind_radio(
-                crate::i18n::tr("🎨 генеративно через Codex — эталон + описание, ~1–3 мин на фото"),
+                crate::i18n::tr("🎨 Генерация по эталону и описанию"),
                 Kind::Generative,
                 kind,
-                true,
+                ctx.capabilities().supports_image_gen,
             ));
             body = body.push(kinds);
             if script {
@@ -643,7 +651,7 @@ impl StyleScreen {
             }
             body = body.push(
                 column![
-                    text(crate::i18n::tr("Описание стиля для Codex")).size(crate::theme::TEXT),
+                    text(crate::i18n::tr("Описание стиля для ИИ")).size(crate::theme::TEXT),
                     text(s.brief.as_str()).size(12.0).style(muted)
                 ]
                 .spacing(4),
@@ -760,7 +768,7 @@ impl StyleScreen {
             .spacing(8)
             .align_y(Alignment::Center),
             text(crate::i18n::tr("выше = ровнее серия, но сильнее «перекрашивает» сцены с другой палитрой")).size(crate::theme::SMALL).style(muted),
-            checkbox(st.qa).style(crate::theme::checkbox).label(crate::i18n::tr("🧐 проверка Codex-судьёй: оценка 1–10 по сходству с эталоном, перегенерация с замечаниями")).on_toggle(|v| wrap(Msg::Qa(v))),
+            checkbox(st.qa).style(crate::theme::checkbox).label(crate::i18n::tr("🧐 Проверка ИИ по шкале 1–10 и повторная генерация с учётом замечаний")).on_toggle(|v| wrap(Msg::Qa(v))),
             row![
                 text(crate::i18n::tr("принимать от")),
                 text_input("7", &self.threshold).style(crate::theme::input).on_input(|s| wrap(Msg::Threshold(s))).width(50),

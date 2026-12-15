@@ -1,5 +1,5 @@
 use ek_codex::prompts::{COMPILE_TEMPLATE, RECIPE_OPS};
-use ek_codex::runner::{format_prompt, renderer_arg, CodexRunner, Log, Request};
+use ek_codex::runner::{format_prompt, renderer_arg, CodexRunner, Log, Request, Role, Task};
 use ek_core::meta::{Extra, StyleMeta};
 use ek_core::store::{branch_history, current_version, new_id, now, Root};
 use ek_core::{Error, Result};
@@ -108,7 +108,7 @@ impl Styles {
         Ok(())
     }
 
-    pub async fn run_codex(
+    pub async fn run_ai(
         &self,
         request: Request,
         cancel: CancellationToken,
@@ -349,6 +349,7 @@ impl Styles {
         sid: &str,
         cancel: CancellationToken,
     ) -> Result<StyleMeta> {
+        self.runner.validate(Role::Vision)?;
         let _guard = self.lock(sid)?;
         let mut style = self.root.load_style(sid)?;
         style.status = "compiling".into();
@@ -433,8 +434,8 @@ impl Styles {
         let log_id = sid.clone();
         let log: Log = Arc::new(move |line| service.log(&log_id, line));
         let run = self
-            .run_codex(
-                Request::new(&dir, prompt, images),
+            .run_ai(
+                Request::new(&dir, prompt, images).task(Task::Compile { brief: steps }),
                 cancel.clone(),
                 Some(log),
             )
@@ -467,6 +468,7 @@ impl Styles {
             match check {
                 Ok(()) => {}
                 Err(Error::Cancelled(message)) => return Err(Error::Cancelled(message)),
+                Err(e) if !self.runner.is_codex(Role::Vision) => return Err(e),
                 Err(e) => {
                     self.log(
                         &sid,

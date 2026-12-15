@@ -23,7 +23,14 @@ pub fn run(app: &App, out: &Out) -> u8 {
         || {
             checks
                 .iter()
-                .map(|c| json!({"name": c.name, "ok": c.ok, "required": c.required, "detail": c.detail}))
+                .map(|c| {
+                    let mut value = json!({"name": c.name, "ok": c.ok, "required": c.required, "detail": c.detail});
+                    if c.name == "capabilities" {
+                        value["flags"] = json!(app.providers.capabilities(which::which("codex").is_ok()));
+                        value["providers"] = json!(app.providers);
+                    }
+                    value
+                })
                 .collect()
         },
     );

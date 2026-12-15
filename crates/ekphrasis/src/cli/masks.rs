@@ -1,6 +1,5 @@
 use super::{BgMode, Command, Engine, Out};
 use crate::app::App;
-use ek_codex::runner::ProcessRunner;
 use ek_core::jobs::{JobRef, JobStatus};
 use ek_core::{Error, Result};
 use ek_masks::operations::{self, BackgroundSpec, EraseSpec};
@@ -22,12 +21,13 @@ pub async fn run(app: &App, out: &Out, command: Command) -> Result<()> {
             let engine = match engine {
                 Engine::Lama => "lama",
                 Engine::Codex => "codex",
+                Engine::Provider => "provider",
             }
             .into();
             let job = operations::start_erase(
                 &app.jobs,
                 model,
-                Arc::new(ProcessRunner::default()),
+                Arc::clone(&app.runner),
                 &id,
                 EraseSpec {
                     base: from,

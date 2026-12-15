@@ -18,8 +18,38 @@ use crate::prompts;
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 pub type RunFuture<'a> = Pin<Box<dyn Future<Output = Result<CodexRun>> + Send + 'a>>;
 
+/// Typed work for direct providers. The existing Codex prompt stays private to
+/// the CLI adapter (it can contain local paths and shell instructions).
+#[derive(Debug, Clone)]
+pub enum Task {
+    Edit { instruction: String, output: String },
+    Compile { brief: String },
+    Generate { instruction: String, output: String },
+    Inpaint { instruction: String },
+    Qa,
+    Caption,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Vision,
+    Image,
+    Edit,
+}
+
+impl Task {
+    pub fn role(&self) -> Role {
+        match self {
+            Self::Edit { .. } => Role::Edit,
+            Self::Generate { .. } | Self::Inpaint { .. } => Role::Image,
+            _ => Role::Vision,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Request {
+    pub task: Option<Task>,
     pub workdir: PathBuf,
     pub prompt: String,
     pub images: Vec<PathBuf>,
@@ -30,12 +60,18 @@ pub struct Request {
 impl Request {
     pub fn new(workdir: &Path, prompt: String, images: Vec<PathBuf>) -> Self {
         Self {
+            task: None,
             workdir: workdir.to_owned(),
             prompt,
             images,
             model: None,
             sandbox: "workspace-write".into(),
         }
+    }
+
+    pub fn task(mut self, task: Task) -> Self {
+        self.task = Some(task);
+        self
     }
 }
 
@@ -48,7 +84,37 @@ pub struct CodexRun {
     pub log: Vec<String>,
 }
 
-pub trait CodexRunner: Send + Sync {
+pub trait Runner: Send + Sync {
+    fn is_codex(&self, _role: Role) -> bool {
+        true
+    }
+
+    fn validate(&self, _role: Role) -> Result<()> {
+        Ok(())
+    }
+
+    fn finish(
+        &self,
+        role: Role,
+        run: &CodexRun,
+        dir: &Path,
+        out: &str,
+        log: Option<&Log>,
+    ) -> Result<PathBuf> {
+        if self.is_codex(role) {
+            finish_edit(run, dir, out, generated_dir().as_deref(), log)
+        } else {
+            // A direct provider writes the requested PNG. Never scan Codex's
+            // global image cache for an unrelated artifact or remove its files.
+            let path = dir.join(out);
+            if run.returncode != Some(0) || !path.symlink_metadata()?.is_file() {
+                return Err(Error::Provider("Provider did not produce an image".into()));
+            }
+            image::open(&path).map_err(|e| Error::Image(e.to_string()))?;
+            Ok(path)
+        }
+    }
+
     fn run<'a>(
         &'a self,
         request: Request,
@@ -56,6 +122,9 @@ pub trait CodexRunner: Send + Sync {
         log: Option<Log>,
     ) -> RunFuture<'a>;
 }
+
+/// Backwards-compatible name for existing injected runners.
+pub use Runner as CodexRunner;
 
 #[derive(Clone)]
 pub struct ProcessRunner {

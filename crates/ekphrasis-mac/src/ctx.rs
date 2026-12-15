@@ -14,6 +14,22 @@ pub struct Ctx {
     pub codex_ok: bool,
 }
 
+impl Ctx {
+    pub fn capabilities(&self) -> ekphrasis::providers::Capabilities {
+        self.app.providers.capabilities(self.codex_ok)
+    }
+
+    pub fn unavailable(&self, role: ek_codex::runner::Role) -> &'static str {
+        if self.app.providers.provider(role) == ekphrasis::providers::Provider::Codex {
+            crate::i18n::tr(NO_CODEX)
+        } else if crate::i18n::language() == crate::i18n::Language::Russian {
+            "Провайдер недоступен. Проверьте настройки ИИ."
+        } else {
+            "Provider unavailable. Check AI settings."
+        }
+    }
+}
+
 impl std::fmt::Debug for Ctx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Ctx({})", self.app.root.base().display())

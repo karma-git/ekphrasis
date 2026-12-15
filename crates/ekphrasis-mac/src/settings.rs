@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     /// Folder with `data/`, `styles/`, `models/`; asked on first run.
     pub root: Option<PathBuf>,
+    pub providers: Option<ekphrasis::providers::Config>,
 }
 
 /// `~/Library/Application Support/Ekphrasis`.
@@ -103,6 +104,7 @@ mod tests {
         assert_eq!(Settings::load(t.path()), Settings::default());
         let s = Settings {
             root: Some("/tmp/фото".into()),
+            providers: Some(ekphrasis::providers::Config::default()),
         };
         s.save(t.path()).unwrap();
         assert_eq!(Settings::load(t.path()), s);

@@ -1,0 +1,237 @@
+//! Wire formats are isolated here. Credentials only go to their own endpoint.
+use super::{ImageProvider, Provider, VisionProvider};
+use base64::prelude::*;
+use ek_core::{Error, Result};
+use reqwest::{multipart, redirect::Policy, Client, RequestBuilder, Url};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+pub(super) struct Api {
+    provider: Provider,
+    model: String,
+    endpoint: Url,
+    key: Option<String>,
+}
+
+fn setting(name: &str) -> Result<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| Error::Provider(format!("Set {name} for this provider")))
+}
+
+fn compatible_url(base: &str) -> Result<Url> {
+    let invalid = || {
+        Error::Provider(
+            "Expected an HTTPS or loopback API base URL without credentials, query or fragment"
+                .into(),
+        )
+    };
+    let url = Url::parse(&format!("{}/chat/completions", base.trim_end_matches('/')))
+        .map_err(|_| invalid())?;
+    if !(url.scheme() == "https"
+        || url.scheme() == "http"
+            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.host().is_none()
+    {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+impl Api {
+    pub(super) fn new(
+        provider: Provider,
+        image: bool,
+        model_override: Option<&str>,
+    ) -> Result<Self> {
+        if image && !matches!(provider, Provider::Openai | Provider::Gemini) {
+            return Err(Error::Provider(format!(
+                "{provider} cannot generate images"
+            )));
+        }
+        let model = match model_override {
+            Some(m) => m.to_owned(),
+            None => setting(if image {
+                "EKPHRASIS_IMAGE_MODEL"
+            } else {
+                "EKPHRASIS_VISION_MODEL"
+            })?,
+        };
+        if model.trim().is_empty() || model.len() > 200 || model.chars().any(char::is_control) {
+            return Err(Error::Provider("Invalid model name".into()));
+        }
+        let (endpoint, key) = match provider {
+            Provider::Openai => {
+                let url = if image {
+                    "https://api.openai.com/v1/images/edits"
+                } else {
+                    "https://api.openai.com/v1/chat/completions"
+                };
+                (Url::parse(url).unwrap(), Some(setting("OPENAI_API_KEY")?))
+            }
+            Provider::Anthropic => (
+                Url::parse("https://api.anthropic.com/v1/messages").unwrap(),
+                Some(setting("ANTHROPIC_API_KEY")?),
+            ),
+            Provider::Gemini => {
+                if !model
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                {
+                    return Err(Error::Provider(
+                        "Expected a Gemini model ID without a path".into(),
+                    ));
+                }
+                (Url::parse(&format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent")).unwrap(),
+                Some(setting("GEMINI_API_KEY")?))
+            }
+            Provider::OpenaiCompatible => (
+                compatible_url(&setting("EKPHRASIS_OPENAI_BASE_URL")?)?,
+                setting("EKPHRASIS_COMPATIBLE_API_KEY").ok(),
+            ),
+            Provider::Ollama => (compatible_url("http://127.0.0.1:11434/v1")?, None),
+            Provider::LmStudio => (compatible_url("http://127.0.0.1:1234/v1")?, None),
+            _ => return Err(Error::Provider("Expected an HTTP provider".into())),
+        };
+        Ok(Self {
+            provider,
+            model,
+            endpoint,
+            key,
+        })
+    }
+
+    fn post(&self) -> Result<RequestBuilder> {
+        let client = Client::builder()
+            .redirect(Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(180))
+            .build()
+            .map_err(|_| Error::Provider("HTTP client unavailable".into()))?;
+        let req = client.post(self.endpoint.clone());
+        let Some(key) = &self.key else { return Ok(req) };
+        Ok(match self.provider {
+            Provider::Gemini => req.header("x-goog-api-key", key),
+            Provider::Anthropic => req
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01"),
+            _ => req.bearer_auth(key),
+        })
+    }
+
+    fn content(&self, prompt: String, images: Vec<Vec<u8>>, image: bool) -> Value {
+        let mut parts = images.into_iter().map(|pixels| {
+            let data = BASE64_STANDARD.encode(pixels);
+            match self.provider {
+                Provider::Gemini => json!({"inlineData":{"mimeType":"image/png","data":data}}),
+                Provider::Anthropic => json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":data}}),
+                _ => json!({"type":"image_url","image_url":{"url":format!("data:image/png;base64,{data}")}}),
+            }
+        }).collect::<Vec<_>>();
+        if self.provider == Provider::Gemini {
+            parts.push(json!({"text":prompt}));
+            let mut body = json!({"contents":[{"role":"user","parts":parts}]});
+            if image {
+                body["generationConfig"] = json!({"responseModalities":["TEXT","IMAGE"]});
+            }
+            return body;
+        }
+        parts.push(json!({"type":"text","text":prompt}));
+        let mut body = json!({"model":self.model,"messages":[{"role":"user","content":parts}]});
+        if self.provider == Provider::Anthropic {
+            body["max_tokens"] = 4096.into();
+        }
+        body
+    }
+
+    fn text(&self, data: &Value) -> Result<String> {
+        let text = match self.provider {
+            Provider::Anthropic => data["content"]
+                .as_array()
+                .and_then(|a| a.iter().find_map(|p| p["text"].as_str())),
+            Provider::Gemini => data["candidates"][0]["content"]["parts"]
+                .as_array()
+                .and_then(|a| a.iter().find_map(|p| p["text"].as_str())),
+            _ => data["choices"][0]["message"]["content"].as_str(),
+        };
+        text.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Provider("No text returned by provider".into()))
+    }
+}
+
+async fn send(request: RequestBuilder, limit: usize) -> Result<Value> {
+    // Server errors may include prompt text, data URLs, credentials or private endpoints.
+    let mut response = request.send().await.map_err(|e| {
+        Error::Provider(if e.is_timeout() {
+            "AI request timed out".into()
+        } else {
+            "AI request failed. Check the endpoint, model, and credentials.".into()
+        })
+    })?;
+    if !response.status().is_success() {
+        return Err(Error::Provider(format!(
+            "AI service returned HTTP {}",
+            response.status().as_u16()
+        )));
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| Error::Provider("Interrupted AI response".into()))?
+    {
+        if data.len() + chunk.len() > limit {
+            return Err(Error::Provider("AI response too large".into()));
+        }
+        data.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&data).map_err(|_| Error::Provider("Invalid AI service response".into()))
+}
+
+impl VisionProvider for Api {
+    async fn complete(&self, prompt: String, images: Vec<Vec<u8>>) -> Result<String> {
+        let request = self.post()?.json(&self.content(prompt, images, false));
+        self.text(&send(request, 1024 * 1024).await?)
+    }
+}
+
+impl ImageProvider for Api {
+    async fn edit(&self, instruction: String, images: Vec<Vec<u8>>) -> Result<Vec<u8>> {
+        let req = self.post()?;
+        let request = match self.provider {
+            Provider::Openai => {
+                let mut form = multipart::Form::new()
+                    .text("model", self.model.clone())
+                    .text("prompt", instruction);
+                let name = if images.len() > 1 { "image[]" } else { "image" };
+                for (i, data) in images.into_iter().enumerate() {
+                    let part = multipart::Part::bytes(data)
+                        .file_name(format!("input{i}.png"))
+                        .mime_str("image/png")
+                        .unwrap();
+                    form = form.part(name, part);
+                }
+                req.multipart(form)
+            }
+            Provider::Gemini => req.json(&self.content(instruction, images, true)),
+            _ => return Err(Error::Provider("Image generation unavailable".into())),
+        };
+        let data = send(request, 32 * 1024 * 1024).await?;
+        let content = match self.provider {
+            Provider::Openai => data["data"][0]["b64_json"].as_str(),
+            _ => data["candidates"][0]["content"]["parts"]
+                .as_array()
+                .and_then(|parts| parts.iter().find_map(|p| p["inlineData"]["data"].as_str())),
+        };
+        content
+            .and_then(|s| BASE64_STANDARD.decode(s).ok())
+            .ok_or_else(|| Error::Provider("Provider returned no inline image".into()))
+    }
+}
