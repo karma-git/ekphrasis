@@ -133,8 +133,7 @@ impl Tools {
                 let base = ekphrasis::service::preview_base(&app, &pid, n)?;
                 let meta = app.root.load_meta(&pid)?;
                 let v = ek_core::store::version(&meta, n)?;
-                let size = ::image::image_dimensions(app.root.photo_dir(&pid)?.join(&v.file))
-                    .map_err(|e| ek_core::Error::Image(e.to_string()))?;
+                let size = ekphrasis::service::source_size(&app, &pid, n)?;
                 let recipe = v
                     .parent
                     .zip(ek_imaging::tools::saved_recipe(v))

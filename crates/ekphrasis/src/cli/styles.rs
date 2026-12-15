@@ -32,6 +32,13 @@ async fn compile(app: &App, sid: &str) -> Result<ek_core::meta::StyleMeta> {
 
 pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
     match command {
+        StylesCmd::ImportLut { path, name } => {
+            let style = app.styles.import_lut(&path, name.as_deref())?;
+            out.print(
+                || format!("{}  {}", style.id, style.name),
+                || serde_json::json!(style),
+            );
+        }
         StylesCmd::List => {
             let styles = app.root.list_styles()?;
             out.print(
@@ -176,13 +183,18 @@ pub fn render(
         Some(dir) => ek_core::store::Root::resolve(Some(dir))?,
         None => ek_core::store::Root::new(model_root(&std::env::current_dir()?)),
     };
-    let engine = ek_masks::runtime::OrtSegmenter::new(root);
+    let engine = ek_masks::runtime::OrtSegmenter::new(root.clone());
     let result = recipe.apply_with_masks(&image, &|source, im| {
         ek_masks::segment::recipe_mask(&engine, source, im)
     })?;
+    if output.exists() && output.canonicalize()? == input.canonicalize()? {
+        return Err(Error::BadInput("Choose another output file".into()));
+    }
+    let mut buffer = std::io::Cursor::new(Vec::new());
     result
-        .save_with_format(output, image::ImageFormat::Png)
+        .write_to(&mut buffer, image::ImageFormat::Png)
         .map_err(|e| Error::Image(e.to_string()))?;
+    root.write_export(output, buffer.get_ref(), true)?;
     let mae = match compare {
         Some(path) => {
             let reference = ek_imaging::preview::open_image(path)?.to_rgb8();

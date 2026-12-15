@@ -2,7 +2,6 @@ use ek_core::{Error, Result};
 use ek_imaging::ops::Ops;
 use ek_imaging::{export, smart, tools};
 use serde_json::json;
-use std::io::Write;
 
 use super::{ExportArgs, Format, Out, ToolsCmd};
 use crate::app::App;
@@ -103,7 +102,7 @@ pub fn export(app: &App, out: &Out, args: ExportArgs) -> Result<()> {
         },
     )?;
     // An output path must never clobber a source version or an unrelated file.
-    let path = write_new(&args.output, &exported.bytes)?;
+    let path = write_new(&app.root, &args.output, &exported.bytes)?;
     out.print(
         || path.display().to_string(),
         || json!({"path":path,"version":exported.version,"mime":format.mime()}),
@@ -111,15 +110,11 @@ pub fn export(app: &App, out: &Out, args: ExportArgs) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn write_new(output: &std::path::Path, bytes: &[u8]) -> Result<std::path::PathBuf> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(output)?;
-    if let Err(e) = file.write_all(bytes).and_then(|_| file.flush()) {
-        drop(file);
-        let _ = std::fs::remove_file(output);
-        return Err(e.into());
-    }
+pub(super) fn write_new(
+    root: &ek_core::store::Root,
+    output: &std::path::Path,
+    bytes: &[u8],
+) -> Result<std::path::PathBuf> {
+    root.write_export(output, bytes, false)?;
     Ok(std::fs::canonicalize(output)?)
 }

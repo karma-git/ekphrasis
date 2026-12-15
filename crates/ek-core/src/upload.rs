@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::error::{Error, Result};
 use crate::meta::{Extra, PhotoMeta, Version};
+use crate::reference::{Reference, REFERENCE_FILE};
 use crate::store::{new_id, now, Root};
 
 /// Pillow's `MAX_IMAGE_PIXELS`; Python turns its warning into a rejection, so this is the limit.
@@ -146,10 +147,33 @@ impl Root {
     ) -> Result<Option<String>> {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
+        self.register_image(&bytes, filename, max_pixels, None)
+    }
+
+    pub fn import_reference(&self, path: &Path) -> Result<Option<String>> {
+        let (reference, bytes) = Reference::read(self, path)?;
+        self.register_image(
+            &bytes,
+            path.file_name().and_then(|n| n.to_str()),
+            MAX_PIXELS,
+            Some(reference),
+        )
+    }
+
+    fn register_image(
+        &self,
+        bytes: &[u8],
+        filename: Option<&str>,
+        max_pixels: u64,
+        reference: Option<Reference>,
+    ) -> Result<Option<String>> {
+        let Some(imported) = decode_for_import(bytes, max_pixels) else {
+            return Ok(None);
+        };
         let pid = new_id();
         let dir = self.data().join(&pid);
         std::fs::create_dir(&dir)?;
-        let result = self.write_original(&dir, &pid, &bytes, filename, max_pixels);
+        let result = self.write_original(&dir, &pid, imported, filename, reference);
         if !matches!(result, Ok(Some(_))) {
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -160,24 +184,26 @@ impl Root {
         &self,
         dir: &Path,
         pid: &str,
-        bytes: &[u8],
+        imported: ImportedImage,
         filename: Option<&str>,
-        max_pixels: u64,
+        reference: Option<Reference>,
     ) -> Result<Option<String>> {
-        let Some(imported) = decode_for_import(bytes, max_pixels) else {
-            return Ok(None);
-        };
         imported.save_exif(dir)?;
         let im = imported.image;
         let lower = filename.unwrap_or_default().to_lowercase();
         let jpeg = !im.color().has_alpha() && (lower.ends_with(".jpg") || lower.ends_with(".jpeg"));
-        let name = if jpeg { "v0.jpg" } else { "v0.png" };
-        if jpeg {
-            save_jpeg(&im, &dir.join(name), 95)?;
+        let mut extra = Extra::new();
+        let name = if let Some(reference) = reference {
+            extra.insert("reference".into(), serde_json::to_value(reference)?);
+            REFERENCE_FILE
+        } else if jpeg {
+            save_jpeg(&im, &dir.join("v0.jpg"), 95)?;
+            "v0.jpg"
         } else {
-            im.save(dir.join(name))
+            im.save(dir.join("v0.png"))
                 .map_err(|e| Error::Image(e.to_string()))?;
-        }
+            "v0.png"
+        };
         let created = now();
         self.save_meta(&PhotoMeta {
             id: pid.to_owned(),
@@ -195,7 +221,7 @@ impl Root {
                 seconds: None,
                 extra: Extra::new(),
             }],
-            extra: Extra::new(),
+            extra,
         })?;
         Ok(Some(pid.to_owned()))
     }

@@ -37,17 +37,18 @@ pub async fn run(
     if path.symlink_metadata().is_ok() {
         return Err(Error::BadInput("output already exists".into()));
     }
+    let input = app.root.version_input(pid, &base.file)?;
     let scratch = ekphrasis::service::recipe_timestamp(&dir);
     let mut request = Request::new(
         &dir,
         edit_prompt(
-            &base.file,
+            input.file(),
             &name,
             prompt,
             &history,
             crate::app::renderer().as_deref(),
         ),
-        vec![dir.join(&base.file)],
+        vec![input.path().to_owned()],
     )
     .task(Task::Edit {
         instruction: prompt.trim().into(),

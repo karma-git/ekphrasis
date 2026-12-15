@@ -47,7 +47,7 @@ Optional harmonization and QA add further processing.
   presets.yaml
   data/<photo-id>/
     meta.json
-    v0.jpg                 # extension depends on import
+    v0.jpg                 # managed imports only, extension varies
     v0.exif                # optional original TIFF EXIF with orientation reset
     v1.png
     v2.png
@@ -61,6 +61,14 @@ Optional harmonization and QA add further processing.
   models/                  # downloaded ONNX weights
   instagram/               # Mac post drafts
 ```
+
+Referenced originals store a canonical path, byte count and SHA-256 in
+`meta.json` under `reference`. The virtual version name `v0.ref.png` identifies
+this case. Use `Root::version_image` to read verified, oriented working pixels or
+`Root::version_input` for a file-based consumer. Temporary PNGs contain no EXIF
+and are removed when the consumer releases the input. All edited versions live
+inside the library. See [XMP feasibility](xmp-interoperability.md) for the
+separate question of exchanging Adobe adjustment settings.
 
 Metadata records parent version IDs; version numbers alone do not identify a branch.
 Do not hand-edit metadata while an application process is using the library.

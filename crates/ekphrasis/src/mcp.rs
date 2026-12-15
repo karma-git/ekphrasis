@@ -10,7 +10,7 @@ use ek_imaging::{
 use rmcp::{model::*, service::RequestContext, RoleServer, ServerHandler, ServiceExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{io::Write, path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub struct McpServer {
@@ -24,6 +24,7 @@ struct Args {
     prompt: Option<String>,
     from: Option<u32>,
     path: Option<PathBuf>,
+    reference: Option<bool>,
     ops: Option<Value>,
     aspect: Option<String>,
     mask_path: Option<PathBuf>,
@@ -184,13 +185,15 @@ impl McpServer {
             "show_photo" => Ok(json!(app.root.load_meta(&required(a.id, "id")?)?)),
             "import_photo" => {
                 let path = absolute(required(a.path, "path")?)?;
-                let id = app
-                    .root
-                    .import_upload(
+                let id = if a.reference.unwrap_or(false) {
+                    app.root.import_reference(&path)?
+                } else {
+                    app.root.import_upload(
                         std::fs::File::open(&path)?,
                         path.file_name().and_then(|s| s.to_str()),
                     )?
-                    .ok_or_else(|| Error::BadInput("invalid image".into()))?;
+                }
+                .ok_or_else(|| Error::BadInput("invalid image".into()))?;
                 Ok(json!({"id":id}))
             }
             "edit_photo" => {
@@ -425,14 +428,9 @@ impl McpServer {
             },
         )?;
         let overwrite = a.overwrite.unwrap_or(false);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(overwrite)
-            .truncate(overwrite)
-            .create_new(!overwrite)
-            .open(&target)?;
-        file.write_all(&exported.bytes)?;
-        file.flush()?;
+        self.app
+            .root
+            .write_export(&target, &exported.bytes, overwrite)?;
         Ok(json!({"path":target,"version":exported.version,"mime":format.mime()}))
     }
 
@@ -460,6 +458,7 @@ pub fn definitions() -> Vec<Tool> {
     let integer = json!({"type":"integer","minimum":0});
     let fields = json!({
         "id":string, "prompt":string, "from":integer, "path":string,
+        "reference":{"type":"boolean","description":"Keep the original in place, protected by a SHA-256 reference."},
         "ops":{"type":"object"}, "aspect":string, "mask_path":string,
         "engine":{"enum":["lama","codex","provider"]}, "hint":string,
         "mode":{"enum":["transparent","color","blur"]}, "color":string,
@@ -484,7 +483,7 @@ pub fn definitions() -> Vec<Tool> {
     [
         ("list_photos","List photos and version trees","",""),
         ("show_photo","Show a photo and its branch history","id","id"),
-        ("import_photo","Import an image from an absolute path","path","path"),
+        ("import_photo","Import an image from an absolute path","path reference","path"),
         ("edit_photo","Start an AI edit; poll job_status","id prompt from","id prompt"),
         ("render_preview","Return an inline JPEG of the selected or current version, max_side defaults to 1024","id version max_side","id"),
         ("contact_sheet","Return an inline JPEG grid of labeled frames in input order","frames columns","frames"),

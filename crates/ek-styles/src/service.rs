@@ -146,6 +146,37 @@ impl Styles {
             })
     }
 
+    /// Store the validated LUT as an independent, ready-to-use local style.
+    pub fn import_lut(&self, path: &Path, name: Option<&str>) -> Result<StyleMeta> {
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cube"))
+        {
+            return Err(Error::BadInput("Choose a .cube file".into()));
+        }
+        let name = name.or_else(|| path.file_stem()?.to_str()).unwrap_or("LUT");
+        let mut style = self.blank(name, vec![]);
+        let dir = self.root.styles().join(&style.id);
+        std::fs::create_dir(&dir)?;
+        let result = (|| {
+            let cube = dir.join("style.cube");
+            std::fs::copy(path, &cube)?;
+            let lut = ek_imaging::color::read_cube(&cube)?;
+            style.status = "ready".into();
+            style.kind = Some("lut".into());
+            style.extra.insert(
+                "lut".into(),
+                json!({"file":"style.cube","ok":true,"size":lut.size,"imported":true}),
+            );
+            self.save(&style)?;
+            Ok(style)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        result
+    }
+
     pub fn create_text(&self, name: &str, text: &str) -> Result<StyleMeta> {
         self.create_sample_style(name, parse_steps(text)?, None)
     }
@@ -219,9 +250,14 @@ impl Styles {
         let dir = self.root.styles().join(&style.id);
         std::fs::create_dir(&dir)?;
         let result = (|| {
-            let pdir = self.root.photo_dir(pid)?;
-            std::fs::copy(pdir.join(&before.file), dir.join(before_name))?;
-            std::fs::copy(pdir.join(&after.file), dir.join("ref_after.png"))?;
+            std::fs::copy(
+                self.root.version_input(pid, &before.file)?.path(),
+                dir.join(before_name),
+            )?;
+            std::fs::copy(
+                self.root.version_input(pid, &after.file)?.path(),
+                dir.join("ref_after.png"),
+            )?;
             self.save(&style)?;
             Ok(style)
         })();

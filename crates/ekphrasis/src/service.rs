@@ -22,7 +22,13 @@ pub use ek_imaging::export::Format;
 pub fn preview_base(app: &App, pid: &str, n: u32) -> Result<DynamicImage> {
     let meta = app.root.load_meta(pid)?;
     let base = version(&meta, n)?;
-    preview::preview_base(&app.root.photo_dir(pid)?.join(&base.file))
+    if base.file == ek_core::reference::REFERENCE_FILE {
+        return Ok(ek_imaging::geometry::fit_long_side(
+            app.root.version_image(pid, &base.file)?,
+            preview::PREVIEW_SIDE,
+        ));
+    }
+    preview::preview_base(&app.root.version_path(pid, &base.file)?)
 }
 
 /// Light and colour applied to the working copy, as RGB without alpha (alpha is opaque).
@@ -219,6 +225,25 @@ pub fn import_files(app: &App, files: &[(String, Vec<u8>)]) -> Result<Vec<Upload
         );
     }
     Ok(results)
+}
+
+/// Register one original in place, without storing a second image.
+pub fn reference_photo(app: &App, path: &std::path::Path) -> Result<UploadResult> {
+    let photo_id = app.root.import_reference(path)?;
+    Ok(UploadResult {
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        status: if photo_id.is_some() {
+            "referenced"
+        } else {
+            "invalid"
+        }
+        .into(),
+        photo_id,
+    })
 }
 
 /// Import files from disk.

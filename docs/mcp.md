@@ -30,7 +30,7 @@ For a workflow guide, see the [agent skill](../skills/ekphrasis/SKILL.md) and
 | --- | --- | --- |
 | `list_photos` | List library photos | — |
 | `show_photo` | Read metadata and version tree | `id` |
-| `import_photo` | Import a file | absolute `path` |
+| `import_photo` | Import a file | absolute `path`, optional `reference: true` to leave the original in place |
 | `render_preview` | Return an inline JPEG | `id` |
 | `analyze_photo` | Read exposure, color and sharpness metrics | `id` |
 | `contact_sheet` | Return a labeled JPEG grid | `frames` array |

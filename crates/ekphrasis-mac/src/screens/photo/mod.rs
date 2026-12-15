@@ -146,18 +146,21 @@ impl PhotoScreen {
         let Ok(v) = version(meta, n) else {
             return Task::none();
         };
-        let (cache, path) = (
+        let (cache, app, file, side) = (
             ctx.cache.clone(),
-            ctx.app.root.photo_dir(&self.pid).map(|d| d.join(&v.file)),
+            ctx.app.clone(),
+            v.file.clone(),
+            self.preview_side,
         );
-        let side = self.preview_side;
         let pid = self.pid.clone();
+        let id = pid.clone();
         Task::perform(
             blocking(move || {
-                let path = path?;
-                let size = ::image::image_dimensions(&path)
-                    .map_err(|e| ek_core::Error::Image(e.to_string()))?;
-                Ok((cache.picture(&path, side)?, size))
+                let size = ekphrasis::service::source_size(&app, &id, n)?;
+                Ok((
+                    cache.version_picture(&app.root, &id, &file, Some(side))?,
+                    size,
+                ))
             }),
             move |r| Message::Photo(Msg::Picture(pid, n, r)),
         )
@@ -167,13 +170,11 @@ impl PhotoScreen {
         let Some(v0) = self.meta.as_ref().and_then(|m| m.versions.first()) else {
             return Task::none();
         };
-        let (cache, path) = (
-            ctx.cache.clone(),
-            ctx.app.root.photo_dir(&self.pid).map(|d| d.join(&v0.file)),
-        );
+        let (cache, root, file) = (ctx.cache.clone(), ctx.app.root.clone(), v0.file.clone());
         let pid = self.pid.clone();
+        let id = pid.clone();
         Task::perform(
-            blocking(move || cache.picture(&path?, PICTURE_SIDE)),
+            blocking(move || cache.version_picture(&root, &id, &file, Some(PICTURE_SIDE))),
             move |r| Message::Photo(Msg::Original(pid, r)),
         )
     }
@@ -729,16 +730,12 @@ impl PhotoScreen {
         let Ok(v) = version(meta, n) else {
             return Task::none();
         };
-        let cache = ctx.cache.clone();
-        let path = ctx
-            .app
-            .root
-            .photo_dir(&self.pid)
-            .map(|dir| dir.join(&v.file));
+        let (cache, root, file) = (ctx.cache.clone(), ctx.app.root.clone(), v.file.clone());
         self.full_requested = Some(n);
         let pid = self.pid.clone();
+        let id = pid.clone();
         Task::perform(
-            blocking(move || cache.full_picture(&path?)),
+            blocking(move || cache.version_picture(&root, &id, &file, None)),
             move |result| Message::Photo(Msg::Full(pid, n, result)),
         )
     }

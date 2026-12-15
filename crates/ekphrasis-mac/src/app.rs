@@ -649,6 +649,7 @@ impl State {
             }
             Message::OpenFiles => Task::perform(pick_images(), Message::Import),
             Message::Import(paths) => self.import(paths),
+            Message::Imported(Ok(results)) if results.is_empty() => Task::none(),
             Message::Imported(Ok(results)) => {
                 self.modal = Some(Modal::Report(results));
                 self.refresh(Source::Disk)

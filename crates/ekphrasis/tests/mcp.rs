@@ -378,6 +378,28 @@ async fn tools_through_rmcp_and_failed_calls_preserve_files() {
 }
 
 #[test]
+fn referenced_import_renders_a_preview_and_rejects_overwrite_from_any_photo() {
+    let root = fixture_root();
+    let source = test_root();
+    let app =
+        App::with_dependencies(Root::new(root.path()), Arc::new(Fake), Arc::new(Fake)).unwrap();
+    let path = source.path().join("original.jpg");
+    let pid = FIXTURE_PHOTOS[0];
+    let bytes = std::fs::read(app.root.photo_dir(pid).unwrap().join("v0.jpg")).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let server = McpServer::new(app);
+    let imported = payload(server.call("import_photo", json!({"path":path, "reference":true})));
+    let preview = server.call("render_preview", json!({"id":imported["id"]}));
+    assert!(jpeg(&preview).width() > 0);
+    let response = server.call(
+        "export_photo",
+        json!({"id":pid,"format":"png","out_path":path,"overwrite":true}),
+    );
+    assert_eq!(response.is_error, Some(true));
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+}
+
+#[test]
 fn export_photo_strips_exif_on_request() {
     use image::{ImageDecoder, ImageReader};
     let root = fixture_root();

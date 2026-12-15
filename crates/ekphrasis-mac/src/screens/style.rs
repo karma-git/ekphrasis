@@ -259,7 +259,8 @@ impl StyleScreen {
                             return Ok(());
                         };
                         let dst = file.path().to_path_buf();
-                        blocking(move || Ok(std::fs::copy(src, dst).map(|_| ())?)).await
+                        blocking(move || app.root.write_export(&dst, &std::fs::read(src)?, true))
+                            .await
                     },
                     |r| wrap(Msg::Done(r)),
                 )
@@ -609,7 +610,7 @@ impl StyleScreen {
                 ctx.capabilities().supports_image_gen,
             ));
             body = body.push(kinds);
-            if script {
+            if script || d.has_lut {
                 let lut: Element<'_, Message> = if d.has_lut {
                     let mae = s
                         .extra
