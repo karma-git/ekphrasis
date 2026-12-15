@@ -91,9 +91,24 @@ pub enum Command {
 #[derive(Subcommand, Debug)]
 pub enum PhotosCmd {
     List,
-    Import { files: Vec<PathBuf> },
-    Show { id: String },
-    Delete { id: String },
+    Import {
+        /// Keep originals in place and verify them by SHA-256 on read.
+        #[arg(long)]
+        reference: bool,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Point a referenced photo to its moved, byte-identical original.
+    Relink {
+        id: String,
+        path: PathBuf,
+    },
+    Show {
+        id: String,
+    },
+    Delete {
+        id: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -140,6 +155,12 @@ pub struct ExportArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum StylesCmd {
+    /// Import a standalone 3D .cube LUT as a ready local style.
+    ImportLut {
+        path: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
     List,
     Show {
         sid: String,

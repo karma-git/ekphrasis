@@ -113,11 +113,13 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
             Task::none()
         }
         Msg::Reveal => {
-            if let (Some(meta), Ok(dir)) = (&screen.meta, ctx.app.root.photo_dir(&screen.pid)) {
-                if let Ok(v) = ek_core::store::version(meta, screen.shown) {
+            if let Some(meta) = &screen.meta {
+                if let Ok(path) = ek_core::store::version(meta, screen.shown)
+                    .and_then(|v| ctx.app.root.version_path(&screen.pid, &v.file))
+                {
                     let _ = std::process::Command::new("open")
                         .arg("-R")
-                        .arg(dir.join(&v.file))
+                        .arg(path)
                         .spawn();
                 }
             }
@@ -212,7 +214,7 @@ where
     let bytes = out.bytes;
     blocking({
         let path = path.clone();
-        move || Ok(std::fs::write(path, bytes)?)
+        move || app.root.write_export(&path, &bytes, true)
     })
     .await?;
     Ok(Some(path))

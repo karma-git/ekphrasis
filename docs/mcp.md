@@ -24,7 +24,7 @@ its MCP connection after changing paths.
 | --- | --- | --- |
 | `list_photos` | List library photos | — |
 | `show_photo` | Read metadata and version tree | `id` |
-| `import_photo` | Import a file | absolute `path` |
+| `import_photo` | Import a file | absolute `path`, optional `reference: true` to leave the original in place |
 | `edit_photo` | Start a Codex edit | `id`, `prompt` |
 | `apply_tools` | Apply local adjustments | `id`, `ops` object |
 | `auto_adjust` | Automatic local adjustments | `id` |

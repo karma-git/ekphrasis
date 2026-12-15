@@ -32,6 +32,13 @@ async fn compile(app: &App, sid: &str) -> Result<ek_core::meta::StyleMeta> {
 
 pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
     match command {
+        StylesCmd::ImportLut { path, name } => {
+            let style = app.styles.import_lut(&path, name.as_deref())?;
+            out.print(
+                || format!("{}  {}", style.id, style.name),
+                || serde_json::json!(style),
+            );
+        }
         StylesCmd::List => {
             let styles = app.root.list_styles()?;
             out.print(

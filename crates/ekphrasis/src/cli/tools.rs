@@ -2,7 +2,6 @@ use ek_core::{Error, Result};
 use ek_imaging::ops::{parse_ops_str, Ops};
 use ek_imaging::{export, smart, tools};
 use serde_json::json;
-use std::io::Write;
 
 use super::{ExportArgs, Format, Out, ToolsCmd};
 use crate::app::App;
@@ -86,16 +85,8 @@ pub fn export(app: &App, out: &Out, args: ExportArgs) -> Result<()> {
             strip_metadata: args.strip_metadata,
         },
     )?;
-    // An output path must never clobber a source version or an unrelated file.
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&args.output)?;
-    if let Err(e) = file.write_all(&exported.bytes).and_then(|_| file.flush()) {
-        drop(file);
-        let _ = std::fs::remove_file(&args.output);
-        return Err(e.into());
-    }
+    app.root
+        .write_export(&args.output, &exported.bytes, false)?;
     let path = std::fs::canonicalize(&args.output)?;
     out.print(
         || path.display().to_string(),

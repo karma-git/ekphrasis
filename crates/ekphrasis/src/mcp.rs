@@ -4,7 +4,7 @@ use ek_core::{Error, Result};
 use rmcp::{model::*, service::RequestContext, RoleServer, ServerHandler, ServiceExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{io::Write, path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub struct McpServer {
@@ -18,6 +18,7 @@ struct Args {
     prompt: Option<String>,
     from: Option<u32>,
     path: Option<PathBuf>,
+    reference: Option<bool>,
     ops: Option<Value>,
     aspect: Option<String>,
     mask_path: Option<PathBuf>,
@@ -69,13 +70,15 @@ impl McpServer {
             "show_photo" => Ok(json!(app.root.load_meta(&required(a.id, "id")?)?)),
             "import_photo" => {
                 let path = absolute(required(a.path, "path")?)?;
-                let id = app
-                    .root
-                    .import_upload(
+                let id = if a.reference.unwrap_or(false) {
+                    app.root.import_reference(&path)?
+                } else {
+                    app.root.import_upload(
                         std::fs::File::open(&path)?,
                         path.file_name().and_then(|s| s.to_str()),
                     )?
-                    .ok_or_else(|| Error::BadInput("invalid image".into()))?;
+                }
+                .ok_or_else(|| Error::BadInput("invalid image".into()))?;
                 Ok(json!({"id":id}))
             }
             "edit_photo" => {
@@ -281,14 +284,9 @@ impl McpServer {
             },
         )?;
         let overwrite = a.overwrite.unwrap_or(false);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(overwrite)
-            .truncate(overwrite)
-            .create_new(!overwrite)
-            .open(&target)?;
-        file.write_all(&exported.bytes)?;
-        file.flush()?;
+        self.app
+            .root
+            .write_export(&target, &exported.bytes, overwrite)?;
         Ok(json!({"path":target,"version":exported.version,"mime":format.mime()}))
     }
 
@@ -306,11 +304,11 @@ impl McpServer {
 pub fn definitions() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let integer = json!({"type":"integer","minimum":0});
-    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"strip_metadata":{"type":"boolean","description":"Omit EXIF including GPS and camera data. The sRGB profile is retained."},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
+    let fields = json!({"id":string,"prompt":string,"from":integer,"path":string,"reference":{"type":"boolean","description":"Keep the original in place, protected by a SHA-256 reference."},"ops":{"type":"object"},"aspect":string,"mask_path":string,"engine":{"enum":["lama","codex"]},"hint":string,"mode":{"enum":["transparent","color","blur"]},"color":string,"blur":integer,"version":integer,"format":{"enum":["jpeg","webp","png"]},"quality":{"type":"integer","minimum":1,"maximum":100},"max_side":integer,"out_path":string,"overwrite":{"type":"boolean"},"strip_metadata":{"type":"boolean","description":"Omit EXIF including GPS and camera data. The sRGB profile is retained."},"style_id":string,"ids":{"type":"array","items":{"type":"string"}},"from_original":{"type":"boolean"},"job_id":string});
     [
         ("list_photos","List photos and version trees","",""),
         ("show_photo","Show a photo and its branch history","id","id"),
-        ("import_photo","Import an image from an absolute path","path","path"),
+        ("import_photo","Import an image from an absolute path","path reference","path"),
         ("edit_photo","Start a Codex edit; poll job_status","id prompt from","id prompt"),
         ("apply_tools","Apply local geometry and adjustments","id ops from","id ops"),
         ("auto_adjust","Apply automatic adjustments","id from","id"),

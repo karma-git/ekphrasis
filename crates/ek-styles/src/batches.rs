@@ -250,8 +250,9 @@ impl Batches {
                         .acquire()
                         .await
                         .map_err(|e| Error::Image(e.to_string()))?;
+                    let input = self.styles.root.version_input(&pid, &base.file)?;
                     self.styles
-                        .run_script(&style.id, &dir.join(&base.file), &path, cancel.clone())
+                        .run_script(&style.id, input.path(), &path, cancel.clone())
                         .await?;
                     "Стиль применён рецептом".into()
                 }
@@ -263,11 +264,12 @@ impl Batches {
                         .await
                         .map_err(|e| Error::Image(e.to_string()))?;
                     let cube = self.styles.root.style_dir(&style.id)?.join("style.cube");
-                    let src = dir.join(&base.file);
+                    let root = self.styles.root.clone();
+                    let source = (pid.clone(), base.file.clone());
                     let dst = path.clone();
                     tokio::task::spawn_blocking(move || {
                         let lut = ek_imaging::color::read_cube(&cube)?;
-                        let image = image::open(src).map_err(|e| Error::Image(e.to_string()))?;
+                        let image = root.version_image(&source.0, &source.1)?;
                         ek_imaging::color::apply_lut(&image, &lut)
                             .save_with_format(dst, image::ImageFormat::Png)
                             .map_err(|e| Error::Image(e.to_string()))
@@ -277,8 +279,9 @@ impl Batches {
                     "Стиль применён LUT-таблицей".into()
                 }
                 Some("generative") => {
+                    let input = self.styles.root.version_input(&pid, &base.file)?;
                     let generated = self
-                        .generate(&batch, index, &style, &base.file, n, cancel.clone())
+                        .generate(&batch, index, &style, input.file(), n, cancel.clone())
                         .await?;
                     std::fs::copy(dir.join(&generated.best.file), &path)?;
                     extra.insert("attempts".into(), json!(generated.attempts));

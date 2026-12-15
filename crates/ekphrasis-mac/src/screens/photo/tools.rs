@@ -119,10 +119,7 @@ impl Tools {
         Task::perform(
             blocking(move || {
                 let base = ekphrasis::service::preview_base(&app, &pid, n)?;
-                let meta = app.root.load_meta(&pid)?;
-                let v = ek_core::store::version(&meta, n)?;
-                let size = ::image::image_dimensions(app.root.photo_dir(&pid)?.join(&v.file))
-                    .map_err(|e| ek_core::Error::Image(e.to_string()))?;
+                let size = ekphrasis::service::source_size(&app, &pid, n)?;
                 Ok((Arc::new(base), size))
             }),
             |r| wrap(Msg::Base(r)),

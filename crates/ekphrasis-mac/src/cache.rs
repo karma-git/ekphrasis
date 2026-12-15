@@ -128,7 +128,7 @@ impl Cache {
 
     /// Blocking: memory → disk cache → decode the version and write the disk cache.
     pub fn thumb(&self, root: &Root, pid: &str, file: &str) -> Result<Handle> {
-        let source = root.photo_dir(pid)?.join(file);
+        let source = root.version_path(pid, file)?;
         let stamp = mtime(&source);
         let key = Self::key(pid, file);
         if let Some((m, h)) = self.thumbs.lock().unwrap().get(&key) {
@@ -140,8 +140,8 @@ impl Cache {
         let small = match image::open(&path) {
             Ok(im) => im,
             Err(_) => {
-                let small = image::open(&source)
-                    .map_err(image_error)?
+                let small = root
+                    .version_image(pid, file)?
                     .thumbnail(THUMB_SIDE, THUMB_SIDE);
                 if let Some(dir) = path.parent() {
                     std::fs::create_dir_all(dir)?;
@@ -156,6 +156,36 @@ impl Cache {
             .unwrap()
             .put(key, (stamp, handle.clone()));
         Ok(handle)
+    }
+
+    /// Resolve a virtual version before decoding. The source may have an
+    /// embedded profile, EXIF rotation or an extension unsupported by image::open.
+    pub fn version_picture(
+        &self,
+        root: &Root,
+        pid: &str,
+        file: &str,
+        side: Option<u32>,
+    ) -> Result<Picture> {
+        if file != ek_core::reference::REFERENCE_FILE {
+            let path = root.version_path(pid, file)?;
+            return match side {
+                Some(limit) => self.picture(&path, limit),
+                None => self.full_picture(&path),
+            };
+        }
+        let mut image = root.version_image(pid, file)?;
+        if let Some(limit) = side {
+            let limit = limit.clamp(1, MAX_PICTURE_SIDE);
+            if image.width().max(image.height()) > limit {
+                image = image.thumbnail(limit, limit);
+            }
+        }
+        Ok(Picture {
+            handle: rgba_handle(&image),
+            width: image.width(),
+            height: image.height(),
+        })
     }
 
     /// One full-resolution image is retained for zooming beyond the fitted preview.

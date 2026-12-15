@@ -246,7 +246,8 @@ impl StyleScreen {
                             return Ok(());
                         };
                         let dst = file.path().to_path_buf();
-                        blocking(move || Ok(std::fs::copy(src, dst).map(|_| ())?)).await
+                        blocking(move || app.root.write_export(&dst, &std::fs::read(src)?, true))
+                            .await
                     },
                     |r| wrap(Msg::Done(r)),
                 )

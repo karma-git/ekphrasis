@@ -10,10 +10,28 @@ Untagged RGB images are treated as sRGB. Unreadable or unsupported profiles can
 cause an import to be reported as invalid. The report shows a result for each file
 so other images can still import.
 
+The usual import keeps a working copy in the library. To leave originals in
+their shoot folders, choose **Reference files…** in Gallery or run
+`ekphrasis photos import --reference /path/to/frame.jpg`. Keep that drive
+available. If the file moves, choose **Relink** on its gallery card or run
+`ekphrasis photos relink PHOTO_ID /new/path/to/frame.jpg`. Relinking checks the
+file size and SHA-256, so a different photo cannot silently replace the base of
+an edit. Import changed files as new photos. Saved edits remain available when
+the original is offline. Removing a reference from the library leaves its
+original on disk.
+
 Each photo has an ID, an imported original (`v0`), metadata, and a tree of derived
 versions. Continue from any version to make a new branch. An AI edit receives only
 that branch's prompt history. While a photo is processing, deletion and changes to
 its current version are refused. Export preserves the version tree.
+
+## Import a LUT
+
+Choose **Styles → Import LUT (.cube)…** or run
+`ekphrasis styles import-lut /path/to/film.cube`. A validated copy becomes a
+ready local style named after the file. The CLI accepts `--name` for a custom
+name. The LUT should use a 3D grid of 2 to 256 samples per axis and a normalized
+0–1 input domain. Apply it in the gallery without Codex or a compilation step.
 
 ## Edit with words
 

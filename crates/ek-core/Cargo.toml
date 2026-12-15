@@ -13,6 +13,8 @@ serde_yaml.workspace = true
 uuid.workspace = true
 image.workspace = true
 fs2.workspace = true
+sha2 = "0.11"
+same-file = "1"
 tokio.workspace = true
 moxcms = { version = "0.8", features = ["in_place"] }
 

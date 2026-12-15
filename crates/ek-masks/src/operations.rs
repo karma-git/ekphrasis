@@ -82,8 +82,7 @@ pub fn start_erase(
         spec.base,
         Box::new(move |ctx, meta, base, out| {
             let dir = root.photo_dir(&meta.id)?;
-            let image =
-                image::open(dir.join(&base.file)).map_err(|e| Error::Image(e.to_string()))?;
+            let image = root.version_image(&meta.id, &base.file)?;
             let (result, reply) = if spec.engine == "codex" {
                 let cancel = CancellationToken::new();
                 let sink = ctx.clone();
@@ -164,8 +163,7 @@ pub fn start_background(
         spec.base,
         Box::new(move |ctx, meta, base, out| {
             let dir = root.photo_dir(&meta.id)?;
-            let image =
-                image::open(dir.join(&base.file)).map_err(|e| Error::Image(e.to_string()))?;
+            let image = root.version_image(&meta.id, &base.file)?;
             let out_image = remove_background(
                 model.as_ref(),
                 &image,
@@ -196,6 +194,9 @@ pub fn source_size(jobs: &JobRegistry, pid: &str, base: Option<u32>) -> Result<(
         Some(n) => version(&meta, n)?,
         None => current_version(&meta)?,
     };
-    image::image_dimensions(jobs.root().photo_dir(pid)?.join(&version.file))
+    if version.file == ek_core::reference::REFERENCE_FILE {
+        return Ok(meta.size);
+    }
+    image::image_dimensions(jobs.root().version_path(pid, &version.file)?)
         .map_err(|e| Error::Image(e.to_string()))
 }

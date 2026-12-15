@@ -26,6 +26,9 @@ const SPARE_ROWS: usize = 2;
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Reference,
+    Relink(String),
+    Relinked(Res<()>),
     Post(super::instagram::Msg),
     Loaded(Res<(Vec<PhotoMeta>, Vec<StyleMeta>)>),
     Thumb(String, Res<Handle>),
@@ -157,6 +160,42 @@ impl Gallery {
 
     pub fn update(&mut self, ctx: &Ctx, msg: Msg, modifiers: Modifiers) -> Task<Message> {
         match msg {
+            Msg::Reference => {
+                let app = ctx.app.clone();
+                Task::perform(
+                    async move {
+                        let paths = crate::app::pick_images().await;
+                        blocking(move || {
+                            paths
+                                .iter()
+                                .map(|path| ekphrasis::service::reference_photo(&app, path))
+                                .collect()
+                        })
+                        .await
+                    },
+                    Message::Imported,
+                )
+            }
+            Msg::Relink(id) => {
+                let app = ctx.app.clone();
+                Task::perform(
+                    async move {
+                        let Some(file) = rfd::AsyncFileDialog::new()
+                            .set_title(crate::i18n::choose("Найти оригинал", "Locate original"))
+                            .pick_file()
+                            .await
+                        else {
+                            return Ok(());
+                        };
+                        let path = file.path().to_owned();
+                        blocking(move || app.root.relink(app.jobs.locks(), &id, &path).map(|_| ()))
+                            .await
+                    },
+                    |result| Message::Gallery(Msg::Relinked(result)),
+                )
+            }
+            Msg::Relinked(Ok(())) => load(ctx),
+            Msg::Relinked(Err(e)) => Task::done(Message::error(e)),
             Msg::Post(super::instagram::Msg::Open) => {
                 let photos = self
                     .photos
@@ -348,6 +387,12 @@ impl Gallery {
             )))
             .style(theme::secondary)
             .on_press(Message::Gallery(Msg::Post(super::instagram::Msg::Open))),
+            button(text(crate::i18n::choose(
+                "Без копирования…",
+                "Reference files…"
+            )))
+            .style(theme::secondary)
+            .on_press(Message::Gallery(Msg::Reference)),
             open
         ]
         .spacing(14)
@@ -484,7 +529,7 @@ impl Gallery {
             if busy { " · ⏳" } else { "" }
         );
         let selected = self.selected.contains(&p.id);
-        let meta = row![
+        let mut meta = row![
             checkbox(selected)
                 .style(crate::theme::checkbox)
                 .on_toggle(move |v| Message::Gallery(Msg::Toggle(i, v))),
@@ -495,10 +540,15 @@ impl Gallery {
                 text(info).size(crate::theme::SMALL).style(muted)
             ]
             .width(Length::Fill)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .padding([6, 8]);
+        ];
+        if p.extra.contains_key("reference") {
+            meta = meta.push(
+                button(text(crate::i18n::choose("Связать", "Relink")).size(theme::SMALL))
+                    .style(theme::secondary)
+                    .on_press(Message::Gallery(Msg::Relink(p.id.clone()))),
+            );
+        }
+        let meta = meta.spacing(8).align_y(Alignment::Center).padding([6, 8]);
         let card = container(column![picture, meta])
             .width(CARD_W)
             .height(CARD_H)

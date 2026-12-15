@@ -7,6 +7,13 @@ references, downloaded models, and Mac Instagram drafts. Local tools, recipe
 rendering, LUTs, and ONNX inference run on your computer. Downloading missing models
 still contacts their upstream hosts.
 
+For referenced imports, the original stays in its current location. The library
+records the absolute path, byte count and SHA-256 digest. Photo metadata
+returned to CLI or MCP clients may include that path. Back up the source
+folders together with the library. Thumbnails, EXIF, edited versions and saved
+style examples can still contain private information. File-based editors receive
+a temporary working PNG instead of the referenced file.
+
 ## Photo metadata
 
 New imports can store EXIF in `data/<photo-id>/v0.exif`. Protect it like the

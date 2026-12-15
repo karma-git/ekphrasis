@@ -10,6 +10,8 @@ Replace `PHOTO_ID` and `STYLE_ID` with IDs from list commands.
 ```sh
 ekphrasis doctor
 ekphrasis photos import /absolute/path/photo.jpg /absolute/path/other.png
+ekphrasis photos import --reference /absolute/path/shoot/frame.jpg
+ekphrasis photos relink PHOTO_ID /absolute/path/moved/frame.jpg
 ekphrasis --json photos list
 ekphrasis photos show PHOTO_ID
 ekphrasis edit PHOTO_ID "Warm the light" --from 0
@@ -36,6 +38,7 @@ Masks are full-size grayscale images matching the source dimensions. Check the
 ```sh
 ekphrasis styles create --name "Warm film" --from-photo PHOTO_ID
 ekphrasis styles create --name "Warm film" --text /absolute/path/steps.txt
+ekphrasis styles import-lut /absolute/path/film.cube --name "Film"
 ekphrasis styles list
 ekphrasis styles show STYLE_ID
 ekphrasis styles compile STYLE_ID
