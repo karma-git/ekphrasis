@@ -43,6 +43,8 @@ struct Args {
     ids: Option<Vec<String>>,
     from_original: Option<bool>,
     job_id: Option<String>,
+    action: Option<ek_styles::batches::Action>,
+    test_first: Option<bool>,
     preview: Option<bool>,
     recipe: Option<Value>,
     frames: Option<Vec<Frame>>,
@@ -106,8 +108,8 @@ impl McpServer {
         }
 
         let preview = a.preview.unwrap_or(false);
-        let mut result = self.execute_json(name, a)?;
         let mut content = Vec::new();
+        let mut result = self.execute_json(name, a, &mut content)?;
         if preview {
             // Pin the exact result. Another client may already have advanced the branch.
             let (id, version) = match name {
@@ -131,7 +133,7 @@ impl McpServer {
         Ok(content)
     }
 
-    fn execute_json(&self, name: &str, a: Args) -> Result<Value> {
+    fn execute_json(&self, name: &str, a: Args, content: &mut Vec<ContentBlock>) -> Result<Value> {
         let app = &self.app;
         match name {
             "list_photos" => Ok(json!(app.root.list_photos()?)),
@@ -285,12 +287,26 @@ impl McpServer {
             }
             "export_photo" => self.export(a),
             "apply_style" => {
-                let batch = app.batches.start(
+                let batch = app.batches.start_with_test(
                     &required(a.style_id, "style_id")?,
                     &required(a.ids, "ids")?,
                     a.from_original.unwrap_or(false),
+                    a.test_first.unwrap_or(false),
                 )?;
                 Ok(json!({"job_id":format!("batch:{}",batch.lock().unwrap().id)}))
+            }
+            "list_batches" => Ok(json!(app.batches.list().iter().map(|b| json!({
+                "job_id":format!("batch:{}",b.id), "style_id":b.style_id, "style_name":b.style_name,
+                "status":b.status(), "created":b.created, "total":b.items.len(),
+                "completed":b.items.iter().filter(|item|item.status=="done").count()
+            })).collect::<Vec<_>>())),
+            "batch_control" => {
+                let id = required(a.job_id, "job_id")?;
+                let bid = id
+                    .strip_prefix("batch:")
+                    .ok_or_else(|| Error::BadInput("expected batch job_id".into()))?;
+                app.batches.control(bid, required(a.action, "action")?)?;
+                Ok(json!({"job_id":id}))
             }
             "job_status" => {
                 let id = required(a.job_id, "job_id")?;
@@ -335,14 +351,30 @@ impl McpServer {
                     for item in &mut batch.items {
                         item.log.clear();
                     }
-                    let status = if !batch.done {
-                        "running"
-                    } else if batch.items.iter().any(|i| i.status == "error") {
-                        "error"
-                    } else {
-                        "done"
-                    };
-                    Ok(json!({"status":status,"log":log,"result":batch}))
+                    let status = batch.status();
+                    let mut result = json!({"status":status,"log":log,"result":batch});
+                    if status == "review" && a.preview.unwrap_or(false) {
+                        let mut frames = Vec::new();
+                        for item in &batch.items {
+                            if let Some(n) = item.n {
+                                for version in [item.base, n] {
+                                    frames.push(Frame {
+                                        id: item.pid.clone(),
+                                        version: Some(version),
+                                    });
+                                }
+                            }
+                        }
+                        if !frames.is_empty() {
+                            match review::contact_sheet(&app.root, &frames, Some(2))
+                                .and_then(|sheet| jpeg(&sheet.image, None))
+                            {
+                                Ok(image) => content.push(image),
+                                Err(e) => result["preview_error"] = json!(e.to_string()),
+                            }
+                        }
+                    }
+                    Ok(result)
                 } else {
                     Err(Error::BadInput("bad job_id".into()))
                 }
@@ -437,6 +469,8 @@ pub fn definitions() -> Vec<Tool> {
         "strip_metadata":{"type":"boolean","description":"Omit EXIF including GPS and camera data. The sRGB profile is retained."},
         "style_id":string, "ids":{"type":"array","items":string},
         "from_original":{"type":"boolean"}, "job_id":string,
+        "action":{"enum":["pause","resume","cancel","approve","rollback","retry"]},
+        "test_first":{"type":"boolean"},
         "preview":{"type":"boolean","description":"Include a JPEG of the resulting photo version"},
         "recipe":{"type":"object","required":["ops"],"properties":{
             "ops":{"type":"array","minItems":1,"maxItems":64,
@@ -466,8 +500,10 @@ pub fn definitions() -> Vec<Tool> {
         ("create_style","Supply one source. A recipe creates a ready local style. Text (one step per line) or from_photo creates a draft.","name text from_photo recipe","name"),
         ("compile_style","Start AI compilation and poll inspect_style. Replacing ready assets requires overwrite.","style_id overwrite","style_id"),
         ("inspect_style","Read style status, metadata and script recipe","style_id","style_id"),
-        ("apply_style","Start a style batch; poll job_status","style_id ids from_original","style_id ids"),
-        ("job_status","Read job status, result and last 50 log lines","job_id preview","job_id"),
+        ("apply_style","Start a style batch. Set test_first for a sample review before approval. Poll job_status","style_id ids from_original test_first","style_id ids"),
+        ("list_batches","List saved batches including interrupted work","",""),
+        ("batch_control","Pause, resume, cancel, retry failed items, approve test results or roll back test versions","job_id action","job_id action"),
+        ("job_status","Read job status, result and last 50 log lines. Set preview for a before/after sheet at sample review","job_id preview","job_id"),
     ].into_iter().map(|(name,description,keys,required)| {
         let properties: serde_json::Map<String,Value> = keys.split_whitespace().map(|key|(key.into(),fields[key].clone())).collect();
         let mut schema = json!({"type":"object","properties":properties,"required":required.split_whitespace().collect::<Vec<_>>(),"additionalProperties":false});
@@ -510,6 +546,7 @@ impl ServerHandler for McpServer {
                 | "contact_sheet"
                 | "analyze_photo"
                 | "apply_recipe"
+                | "apply_style"
                 | "apply_tools"
                 | "auto_adjust"
                 | "smart_crop"

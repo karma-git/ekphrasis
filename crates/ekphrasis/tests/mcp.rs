@@ -118,6 +118,10 @@ async fn tools_through_rmcp_and_failed_calls_preserve_files() {
         "create_style",
         "compile_style",
         "inspect_style",
+        "apply_style",
+        "batch_control",
+        "list_batches",
+        "job_status",
     ] {
         let tool = tools.iter().find(|t| t.name == name).unwrap();
         assert_eq!(tool.input_schema["additionalProperties"], false);
@@ -385,4 +389,54 @@ fn export_photo_strips_exif_on_request() {
         );
         assert!(decoder.icc_profile().unwrap().is_some());
     }
+}
+
+#[tokio::test]
+async fn mcp_can_review_and_control_saved_batches_after_restart() {
+    let root = fixture_root();
+    let open = || {
+        McpServer::new(
+            App::with_dependencies(Root::new(root.path()), Arc::new(Fake), Arc::new(Fake)).unwrap(),
+        )
+    };
+    let server = open();
+    let job = payload(server.call(
+        "apply_style",
+        json!({
+            "style_id":FIXTURE_STYLE, "ids":FIXTURE_PHOTOS, "test_first":true
+        }),
+    ));
+    let wait = |server: McpServer| {
+        let job = job.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let result = payload(server.call("job_status", job.clone()));
+                    if result["status"] != "running" {
+                        return result;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let review = wait(server).await;
+    assert_eq!(review["status"], "review");
+    assert_eq!(review["result"]["items"][0]["sample"], true);
+    let server = open();
+    let preview = server.call(
+        "job_status",
+        json!({"job_id":job["job_id"], "preview":true}),
+    );
+    let sheet = jpeg(&preview);
+    assert_eq!((sheet.width(), sheet.height()), (640, 248 * 3));
+    let batches = payload(server.call("list_batches", json!({})));
+    assert_eq!(batches[0]["job_id"], job["job_id"]);
+    payload(server.call(
+        "batch_control",
+        json!({"job_id":job["job_id"], "action":"approve"}),
+    ));
+    assert_eq!(wait(server).await["status"], "done");
 }

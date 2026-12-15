@@ -301,3 +301,190 @@ async fn batch_progress_bumps_change_counter_and_running_empties() {
     assert!(seen >= 2, "seen {seen}");
     assert!(store.running().is_empty());
 }
+
+use ek_styles::batches::{Action, State};
+
+async fn settled(store: &Batches, id: &str) -> Batch {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let b = store.get(id).unwrap().lock().unwrap().clone();
+            if b.status() != "running" {
+                return b;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("batch did not settle")
+}
+
+fn series(root: &Root) -> Vec<String> {
+    [
+        (0, 40, 30),
+        (0, 40, 30),
+        (0, 40, 30),
+        (130, 20, 50),
+        (255, 40, 30),
+    ]
+    .into_iter()
+    .map(|(value, w, h)| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::GrayImage::from_pixel(w, h, image::Luma([value]))
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        root.import_upload(out.into_inner().as_slice(), Some("frame.png"))
+            .unwrap()
+            .unwrap()
+    })
+    .collect()
+}
+
+#[tokio::test]
+async fn diverse_test_stops_for_review_then_approves_only_remaining_frames_across_restart() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, false);
+    let ids = series(&root);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let batch = store.start_with_test(SID, &ids, false, true).unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    let reviewed = settled(&store, &id).await;
+    assert_eq!(reviewed.state, State::Review);
+    assert_eq!(reviewed.items.iter().filter(|i| i.sample).count(), 3);
+    assert!(reviewed.items[3].sample && reviewed.items[4].sample);
+    for item in &reviewed.items {
+        assert_eq!(item.n, item.sample.then_some(1));
+        assert_eq!(
+            root.load_meta(&item.pid).unwrap().current,
+            u32::from(item.sample)
+        );
+    }
+    drop(store);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    assert_eq!(store.list()[0].state, State::Review);
+    assert!(store.control(&id, Action::Resume).is_err());
+    store.control(&id, Action::Approve).unwrap();
+    assert!(store.control(&id, Action::Approve).is_err());
+    let finished = settled(&store, &id).await;
+    assert_eq!(finished.status(), "done");
+    assert!(store.control(&id, Action::Rollback).is_err());
+    for pid in ids {
+        let photo = root.load_meta(&pid).unwrap();
+        assert_eq!(photo.versions.len(), 2);
+        assert_eq!(photo.versions[1].extra["batch_id"], id);
+    }
+}
+
+#[tokio::test]
+async fn rollback_restores_previous_selection_but_keeps_later_choices_and_test_history() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, false);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let other = "0f1e2d3c4b5a";
+    let batch = store
+        .start_with_test(SID, &[PID.into(), other.into()], true, true)
+        .unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    let b = settled(&store, &id).await;
+    settings(&root, true);
+    assert!(
+        store.control(&id, Action::Approve).is_err(),
+        "style changed"
+    );
+    let mut meta = root.load_meta(other).unwrap();
+    meta.current = 0;
+    root.save_meta(&meta).unwrap();
+    store.control(&id, Action::Rollback).unwrap();
+    assert_eq!(root.load_meta(other).unwrap().current, 0);
+    let restored = root.load_meta(PID).unwrap();
+    assert_eq!(restored.current, 3);
+    assert_eq!(restored.versions.last().unwrap().n, b.items[0].n.unwrap());
+    assert_eq!(store.list()[0].state, State::RolledBack);
+    assert!(store.control(&id, Action::Approve).is_err());
+}
+
+#[tokio::test]
+async fn paused_work_resumes_under_an_exclusive_lease_and_cancel_stops_pending_items() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, false);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let ids = series(&root);
+    let batch = store.start(SID, &ids, true).unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    store.control(&id, Action::Pause).unwrap();
+    assert_eq!(settled(&store, &id).await.state, State::Paused);
+    assert!(store.running().is_empty());
+    let next = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    next.control(&id, Action::Resume).unwrap();
+    assert_eq!(store.list()[0].state, State::Running);
+    assert!(matches!(
+        store.control(&id, Action::Resume),
+        Err(ek_core::Error::Busy)
+    ));
+    assert_eq!(settled(&next, &id).await.status(), "done");
+    let batch = store.start(SID, &ids, true).unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    store.control(&id, Action::Pause).unwrap();
+    assert_eq!(settled(&store, &id).await.state, State::Paused);
+    next.control(&id, Action::Cancel).unwrap();
+    assert_eq!(store.list()[0].state, State::Cancelled);
+    for pid in ids {
+        assert_eq!(root.load_meta(&pid).unwrap().versions.len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn interrupt_after_photo_commit_and_before_checkpoint_never_reapplies_the_edit() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, false);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let batch = store.start(SID, &[PID.into()], false).unwrap();
+    let mut interrupted = batch.lock().unwrap().clone();
+    interrupted.items[0].status = "running".into();
+    let actual = done(&batch).await;
+    let path = root
+        .base()
+        .join("batches")
+        .join(format!("{}.json", actual.id));
+    ek_core::meta::write_json(&path, &interrupted).unwrap();
+    let next = Batches::new(Styles::new(root.clone(), Fake::new(true)));
+    assert_eq!(next.list()[0].state, State::Paused);
+    next.control(&actual.id, Action::Resume).unwrap();
+    let recovered = settled(&next, &actual.id).await;
+    assert_eq!(recovered.status(), "done");
+    assert_eq!(recovered.items[0].n, actual.items[0].n);
+    assert_eq!(root.load_meta(PID).unwrap().current, 4);
+}
+
+#[tokio::test]
+async fn retry_only_failed_items_and_do_not_replace_interrupted_output() {
+    let t = fixture_root();
+    let root = Root::new(t.path());
+    settings(&root, false);
+    let ids = series(&root);
+    let store = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    let batch = store.start(SID, &ids, false).unwrap();
+    let id = batch.lock().unwrap().id.clone();
+    let mut changed = root.load_meta(&ids[0]).unwrap();
+    changed.current = 7;
+    root.save_meta(&changed).unwrap();
+    let result = settled(&store, &id).await;
+    assert_eq!(result.status(), "error");
+    assert!(!result.items[0].message.is_empty());
+    changed.current = 0;
+    root.save_meta(&changed).unwrap();
+    let orphan = root.photo_dir(&ids[0]).unwrap().join("v1.png");
+    std::fs::write(&orphan, b"partial").unwrap();
+    let next = Batches::new(Styles::new(root.clone(), Fake::new(false)));
+    next.control(&id, Action::Retry).unwrap();
+    let result = settled(&next, &id).await;
+    assert_eq!(result.status(), "done");
+    assert_eq!(result.items[0].n, Some(2));
+    assert_eq!(std::fs::read(orphan).unwrap(), b"partial");
+    for pid in ids {
+        assert_eq!(root.load_meta(&pid).unwrap().versions.len(), 2);
+    }
+}

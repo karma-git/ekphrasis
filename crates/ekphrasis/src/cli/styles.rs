@@ -113,6 +113,9 @@ pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
                     }
                     printed[i] = item.log.len();
                 }
+                if let Some(message) = &snapshot.queue_error {
+                    return Err(Error::Image(format!("batch checkpoint failed: {message}")));
+                }
                 if snapshot.done {
                     if interrupted {
                         return Err(Error::Cancelled("Отменено".into()));

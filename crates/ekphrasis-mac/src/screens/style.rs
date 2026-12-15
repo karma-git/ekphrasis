@@ -100,6 +100,7 @@ pub struct StyleScreen {
     pub chosen: BTreeSet<String>,
     files: Vec<PathBuf>,
     from_original: bool,
+    edit_on_load: bool,
     confirm_delete: bool,
     show_script: bool,
     working: bool,
@@ -168,6 +169,7 @@ impl StyleScreen {
                 chosen: BTreeSet::new(),
                 files: vec![],
                 from_original: false,
+                edit_on_load: false,
                 confirm_delete: false,
                 show_script: false,
                 working: false,
@@ -175,6 +177,12 @@ impl StyleScreen {
             },
             t,
         )
+    }
+
+    pub fn tweak_batch(&mut self, ids: Vec<String>, from_original: bool) {
+        self.chosen = ids.into_iter().collect();
+        self.from_original = from_original;
+        self.edit_on_load = true;
     }
 
     pub fn refresh(&self, ctx: &Ctx) -> Task<Message> {
@@ -191,6 +199,9 @@ impl StyleScreen {
                     self.attempts = self.settings.qa_attempts.to_string();
                 }
                 self.data = Some(*d);
+                if std::mem::take(&mut self.edit_on_load) {
+                    return self.update(ctx, Msg::Edit(true));
+                }
                 Task::none()
             }
             Msg::Loaded(Err(e)) => Task::batch([
@@ -838,9 +849,13 @@ impl StyleScreen {
         );
         let can = (!self.chosen.is_empty() || !self.files.is_empty()) && !self.working;
         col = col.push(
-            button(text(crate::i18n::tr("Запустить пакет")))
-                .style(theme::primary)
-                .on_press_maybe(can.then_some(wrap(Msg::Run))),
+            button(text(if self.chosen.len() + self.files.len() > 3 {
+                crate::i18n::choose("Пробная серия", "Test batch first")
+            } else {
+                crate::i18n::tr("Запустить пакет")
+            }))
+            .style(theme::primary)
+            .on_press_maybe(can.then_some(wrap(Msg::Run))),
         );
         container(col)
             .width(360)

@@ -47,6 +47,8 @@ For a workflow guide, see the [agent skill](../skills/ekphrasis/SKILL.md) and
 | `compile_style` | Start AI compilation | `style_id` |
 | `inspect_style` | Check status, metadata and script recipe | `style_id` |
 | `apply_style` | Start a batch | `style_id`, `ids` array |
+| `list_batches` | List saved batch IDs and progress | — |
+| `batch_control` | Manage a batch | `job_id`, `action` |
 | `job_status` | Poll status and recent log | `job_id` |
 
 Optional arguments and their schemas are returned by MCP tool discovery and defined
@@ -105,9 +107,29 @@ style can invoke the backend on each photo. Recompiling a ready style requires
 `overwrite: true` and replaces compiled assets, even if recompilation fails.
 
 Async photo edits and style batches return a `job_id`, such as `photo:PHOTO_ID` or
-`batch:BATCH_ID`. Poll `job_status` on the same live server for status, result
-and the last 50 log lines. Set `preview: true` on this poll for a completed
-single-photo job to receive an inline JPEG. Use `contact_sheet` for batches.
+`batch:BATCH_ID`. Poll `job_status` for status, result and the last 50 log lines.
+Single-photo jobs require the same live server. Batches persist across restarts.
+Set `preview: true` on this poll for a completed single-photo job to receive
+an inline JPEG. Use `contact_sheet` to compare completed batch results.
+
+## Batch workflow
+
+1. Use `list_photos` to select IDs, optionally filtering for `"flag": "pick"`.
+   Pass `"test_first": true` to `apply_style` to process a diverse sample first.
+   Omitting this argument starts the full batch immediately.
+2. Poll `job_status` until `review`. Inspect the result items with `sample: true`.
+   Set `preview: true` on the poll to see the before and after frames side by
+   side in a labeled contact sheet. Each item has a photo ID (`pid`), a base
+   version (`base`) and an output version (`n`) on success.
+   Use `batch_control` with `action: "retry"` to repeat failures.
+3. After review, call `batch_control` with the returned `job_id` and `action: "approve"`
+   to run the remainder or `"rollback"` to restore the previous selections.
+   Rollback preserves the version tree.
+
+Use `pause` or `cancel` on the server running the batch. Pause drains active work.
+After a restart, find the `job_id` via `list_batches` and send `resume` for a
+`paused` batch. A `review` still requires approval. Use `retry` for a batch
+with status `error` to run only the failed items. Completed photos survive cancellation.
 
 Connect only trusted clients. Tools can read files, write exports, modify the
 library and start AI jobs. Clients receive requested previews and contact sheets

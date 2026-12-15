@@ -3,7 +3,9 @@
 ## What stays local
 
 The library stores imported originals, derived versions, prompts, replies, style
-references, downloaded models, and Mac Instagram drafts. Local tools, recipe
+references, downloaded models, Mac Instagram drafts and style batches. Batch records
+in `batches/` can contain photo names, replies, logs, errors and QA results, even
+after a photo is removed. Local tools, recipe
 rendering, LUTs, and ONNX inference run on your computer. Downloading missing models
 still contacts their upstream hosts.
 
@@ -48,7 +50,7 @@ profile; isolating the GUI does not isolate Codex authentication or history.
 ## Backups and removal
 
 Quit all Ekphrasis processes and back up the entire library, especially `data/`,
-`styles/`, `instagram/`, and customized `presets.yaml`. Copying only the visible
+`styles/`, `batches/`, `instagram/`, and customized `presets.yaml`. Copying only the visible
 export loses version history, prompts, and style references. Models can be downloaded
 again. Application settings are backed up separately from the library.
 

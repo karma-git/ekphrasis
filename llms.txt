@@ -26,7 +26,10 @@ cannot load external LUTs.
 ## Series workflow
 
 Use create_style with name and recipe for local reuse. Inspect the kind with
-inspect_style. Apply the style to selected IDs and poll job_status. Review
+inspect_style. Apply the style to selected IDs and poll job_status. For a sample
+review, set test_first on apply_style and preview on job_status. Use batch_control
+to approve, roll back, pause, resume, retry or cancel. Find saved batches with
+list_batches. Review
 contact_sheet with frames such as [{"id":"PHOTO_ID","version":1}] for up to
 64 images. Export selected versions to new absolute paths outside the library.
 

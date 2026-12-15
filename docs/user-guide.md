@@ -15,6 +15,11 @@ versions. Continue from any version to make a new branch. An AI edit receives on
 that branch's prompt history. While a photo is processing, deletion and changes to
 its current version are refused. Export preserves the version tree.
 
+In the gallery, select photos and choose **Pick**, **Reject**, or **Clear flag**.
+The filter shows all, picked, rejected or unflagged photos. Changing it clears the
+selection. To apply a style or create an Instagram draft with only the picks,
+filter by **Picked** and choose **Select all**. Keep each draft to 20 photos or fewer.
+
 ## Edit with words
 
 Select a photo/version, describe the change, and start the edit. Ekphrasis runs Codex
@@ -58,10 +63,27 @@ keeps a brief and, when available, reference before/after images. Compilation us
 Codex to choose a local recipe or a generative workflow. You can change the mode and
 recompile. See [recipes](recipes.md) for the operation format.
 
-Apply a style to selected or newly imported photos. “From original” starts at v0;
-otherwise processing starts from the current version. Generative batches permit up
-to two concurrent Codex runs. Results become new versions. Styles persist on disk;
-running batches do not survive application exit.
+Apply a style to selected or newly imported photos. “From original” starts at v0.
+Otherwise each photo starts from the version selected when the batch was created.
+Generative batches permit up to two concurrent Codex runs.
+
+For four or more photos, choose **Test batch first**. The app selects three to five
+frames with different brightness, tonal distributions and aspect ratios. Only these
+frames receive the style until you review the side-by-side previews. Generative tests
+use your account just like a full run. Smaller selections run immediately.
+
+- **Approve & run remaining** keeps successful samples and processes the rest.
+- **Tweak style** rolls back the samples and opens the editor with the selection
+  and “From original” setting preserved. Run a fresh test after adjusting the style.
+- **Roll back samples** restores the previously selected versions. Test versions
+  remain in history. If you have already switched versions, your choice stays intact.
+
+Open **Styles → Batches** to revisit results or manage the queue. **Pause** lets
+active photos finish. **Resume** processes unfinished photos after a pause or
+unexpected exit. **Retry failed** repeats only failures. **Cancel Batch** stops
+pending work and keeps completed results. Pause before quitting to save your place.
+A changed style requires a new batch. If a queued photo's current version changed,
+restore its previous selection before retrying or start a new batch.
 
 A compiled recipe can have a baked color LUT. LUTs omit spatial operations such as
 crop, blur, grain, and vignette. Optional Lab color harmonization pulls a generative
