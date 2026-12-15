@@ -4,6 +4,28 @@ use image::{DynamicImage, GrayImage, Luma};
 
 use crate::runtime::{Log, Segmenter, TensorData};
 
+/// Adapt the local segmenters to the recipe interpreter. Detector gating
+/// avoids turning the human network's normalized noise into a people mask.
+pub fn recipe_mask(
+    engine: &dyn Segmenter,
+    source: ek_imaging::recipe::MaskSource,
+    im: &DynamicImage,
+) -> Result<GrayImage> {
+    use ek_imaging::recipe::MaskSource;
+    match source {
+        MaskSource::Subject => subject_mask(engine, im, None),
+        MaskSource::People => {
+            let (mut labels, _) = people_instances(engine, im, None)?;
+            for label in labels.iter_mut() {
+                if *label != 0 {
+                    *label = 255;
+                }
+            }
+            Ok(labels)
+        }
+    }
+}
+
 pub fn segment(
     engine: &dyn Segmenter,
     key: &str,

@@ -39,6 +39,8 @@ fn tools_create_branch_and_preserve_python_metadata() {
     assert_eq!(v["parent"], 2);
     assert_eq!(v["mode"], "tools");
     assert_eq!(v["ops"]["rotate"], 90.0);
+    assert_eq!(v["recipe"]["ops"][0]["op"], "rotate");
+    assert_eq!(v["recipe"]["ops"][1]["contrast"], 20.0);
     assert_eq!(v["reply"], "Готово локально, без Codex");
     assert!(v["prompt"].as_str().unwrap().starts_with("Ручная правка:"));
     let path = t.path().join("data").join(PID).join("v4.png");
@@ -155,4 +157,67 @@ fn exports_each_format_without_creating_versions() {
         assert!(w <= 16 && h <= 16);
     }
     assert_eq!(Root::new(t.path()).load_meta(PID).unwrap().current, 3);
+}
+
+#[test]
+fn rerender_branches_from_the_saved_parent_and_accepts_replacement_ops() {
+    let t = fixture_root();
+    let dir = t.path().join("data").join(PID);
+    let original = image::open(dir.join("v2.png")).unwrap();
+    let recipe = r#"{"version":3,"ops":[{"op":"bw"},{"op":"clarity","amount":0.3}]}"#;
+    cmd(&t)
+        .args(["tools", "apply", PID, "--from", "2", "--ops", recipe])
+        .assert()
+        .success();
+    let first = std::fs::read(dir.join("v4.png")).unwrap();
+    cmd(&t)
+        .args(["tools", "rerender", PID, "--version", "4"])
+        .assert()
+        .success();
+    assert_eq!(first, std::fs::read(dir.join("v5.png")).unwrap());
+    // Replacing a monochrome grade with an identity op must recover the base's color.
+    cmd(&t)
+        .args([
+            "tools",
+            "rerender",
+            PID,
+            "--version",
+            "5",
+            "--ops",
+            r#"{"ops":[{"op":"adjust"}]}"#,
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        image::open(dir.join("v6.png")).unwrap().to_rgb8(),
+        original.to_rgb8()
+    );
+    assert_eq!(first, std::fs::read(dir.join("v4.png")).unwrap());
+    let root = Root::new(t.path());
+    let history = root.load_meta(PID).unwrap();
+    for version in &history.versions[4..] {
+        assert_eq!(version.parent, Some(2));
+        assert_eq!(version.extra["recipe"]["version"], 3);
+    }
+    assert_eq!(history.versions[4].extra["recipe"]["ops"][0]["op"], "bw");
+    assert_eq!(
+        history.versions[6].extra["recipe"]["ops"][0]["op"],
+        "adjust"
+    );
+    for args in [
+        vec!["tools", "rerender", PID, "--version", "0"],
+        vec![
+            "tools",
+            "rerender",
+            PID,
+            "--version",
+            "5",
+            "--ops",
+            r#"{"ops":[{"op":"nope"}]}"#,
+        ],
+    ] {
+        cmd(&t).args(args).assert().failure();
+    }
+    assert_eq!(root.load_meta(PID).unwrap(), history);
+    assert!(!dir.join("v7.png").exists());
 }

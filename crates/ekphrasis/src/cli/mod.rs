@@ -46,7 +46,7 @@ pub fn exit_code(err: &Error) -> u8 {
 
 pub fn run(cli: Cli) -> ExitCode {
     let out = Out { json: cli.json };
-    // Needs no project root: Codex runs it inside a style folder.
+    // The standalone renderer only uses the root for mask model lookup.
     let result = if let Command::StyleRender {
         recipe,
         input,
@@ -54,7 +54,11 @@ pub fn run(cli: Cli) -> ExitCode {
         compare,
     } = cli.command
     {
-        styles::render(&out, &recipe, &input, &output, compare.as_deref()).map(|_| exit::OK)
+        Root::resolve(cli.root)
+            .and_then(|root| {
+                styles::render(&out, root, &recipe, &input, &output, compare.as_deref())
+            })
+            .map(|_| exit::OK)
     } else if let Command::Mcp {
         command: Some(McpCmd::Config { client }),
     } = cli.command

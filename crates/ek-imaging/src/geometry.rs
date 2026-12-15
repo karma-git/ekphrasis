@@ -88,8 +88,8 @@ pub fn geometry(im: &DynamicImage, ops: &Ops) -> DynamicImage {
     let mut im = rotated_canvas(im, ops);
     if let Some(c) = ops.crop {
         let (cw, ch) = (f64::from(im.width()), f64::from(im.height()));
-        let x0 = py_round(c.x * cw) as u32;
-        let y0 = py_round(c.y * ch) as u32;
+        let x0 = (py_round(c.x * cw) as u32).min(im.width().saturating_sub(1));
+        let y0 = (py_round(c.y * ch) as u32).min(im.height().saturating_sub(1));
         let w = py_round(c.w * cw).max(1.0) as u32;
         let mut h = py_round(c.h * ch).max(1.0) as u32;
         if let Some(aspect) = c.aspect {

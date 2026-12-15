@@ -105,6 +105,8 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Выров
         String::from_utf8_lossy(&out.stderr)
     );
     let dir = t.path().join("data").join(PID);
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(meta["versions"][4]["recipe"]["ops"][0]["op"], "straighten");
     let before = image::open(dir.join("v3.png")).unwrap();
     let after = image::open(dir.join("v4.png")).unwrap();
     assert!(after.width() < before.width() / 2 + 1 && after.height() < before.height() / 2 + 1);

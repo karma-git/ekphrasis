@@ -143,6 +143,7 @@ pub async fn run(app: &App, out: &Out, command: StylesCmd) -> Result<()> {
 /// `ekphrasis style-render`: run a recipe on one image, optionally report MAE to a reference.
 pub fn render(
     out: &Out,
+    root: ek_core::store::Root,
     recipe: &std::path::Path,
     input: &std::path::Path,
     output: &std::path::Path,
@@ -150,7 +151,10 @@ pub fn render(
 ) -> Result<()> {
     let recipe = ek_imaging::recipe::Recipe::load(recipe)?;
     let image = ek_imaging::preview::open_image(input)?;
-    let result = recipe.apply(&image);
+    let engine = ek_masks::runtime::OrtSegmenter::new(root);
+    let result = recipe.apply_with_masks(&image, &|source, im| {
+        ek_masks::segment::recipe_mask(&engine, source, im)
+    })?;
     result
         .save_with_format(output, image::ImageFormat::Png)
         .map_err(|e| Error::Image(e.to_string()))?;

@@ -70,6 +70,7 @@ impl App {
                     watcher.abort();
                     result
                 })?;
+                let extra = crate::service::edit_metadata(&dir, out, run.started);
                 finish_edit(&run, &dir, out, generated_dir().as_deref(), Some(&log))?;
                 Ok((
                     if run.last_message.is_empty() {
@@ -77,7 +78,7 @@ impl App {
                     } else {
                         run.last_message
                     },
-                    Default::default(),
+                    extra,
                 ))
             }),
         )
@@ -106,6 +107,12 @@ impl App {
         Arc::get_mut(&mut styles)
             .expect("new style service")
             .renderer = renderer();
+        let engine = Arc::clone(&segmenter);
+        Arc::get_mut(&mut styles)
+            .expect("new style service")
+            .resolve_mask = Arc::new(move |source, image| {
+            ek_masks::segment::recipe_mask(engine.as_ref(), source, image)
+        });
         let batches = ek_styles::batches::Batches::new(Arc::clone(&styles));
         Ok(Self {
             root,

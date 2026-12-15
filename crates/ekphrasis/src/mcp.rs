@@ -137,12 +137,13 @@ impl McpServer {
             "list_styles" => Ok(json!(app.root.list_styles()?)),
             "analyze_photo" => review::analyze_photo(&app.root, &required(a.id, "id")?, a.version),
             "apply_recipe" => {
-                let meta = ek_imaging::tools::apply_recipe(
-                    &app.root,
-                    app.jobs.locks(),
+                let meta = crate::service::apply_recipe(
+                    app,
                     &required(a.id, "id")?,
-                    a.from,
-                    &required(a.recipe, "recipe")?,
+                    ek_imaging::tools::RecipeEdit::New {
+                        base: a.from,
+                        recipe: &required(a.recipe, "recipe")?,
+                    },
                 )?;
                 Ok(json!({"photo":meta}))
             }
@@ -196,20 +197,19 @@ impl McpServer {
                     &id,
                 )
             }
-            "apply_tools" | "auto_adjust" | "smart_crop" => {
-                use ek_imaging::{
-                    ops::{parse_ops, Ops},
-                    smart, tools,
-                };
+            "apply_tools" => {
+                let (meta, ops) = crate::service::apply_operations(
+                    app,
+                    &required(a.id, "id")?,
+                    a.from,
+                    &required(a.ops, "ops")?,
+                )?;
+                Ok(json!({"photo":meta,"ops":ops}))
+            }
+            "auto_adjust" | "smart_crop" => {
+                use ek_imaging::{ops::Ops, smart, tools};
                 let id = required(a.id, "id")?;
                 let (meta, ops) = match name {
-                    "apply_tools" => {
-                        let ops = parse_ops(&required(a.ops, "ops")?)?;
-                        (
-                            tools::apply(&app.root, app.jobs.locks(), &id, a.from, &ops)?,
-                            ops,
-                        )
-                    }
                     "auto_adjust" => {
                         tools::apply_generated(&app.root, app.jobs.locks(), &id, a.from, |im| {
                             Ops {
@@ -444,7 +444,7 @@ pub fn definitions() -> Vec<Tool> {
         ("contact_sheet","Return an inline JPEG grid of labeled frames in input order","frames columns","frames"),
         ("analyze_photo","Measure dimensions, luma histogram, EV correction, clipping percentages, RGB cast and sharpness","id version","id"),
         ("apply_recipe","Validate and apply ordered recipe ops locally to a new version","id recipe from preview","id recipe"),
-        ("apply_tools","Apply local geometry and adjustments","id ops from preview","id ops"),
+        ("apply_tools","Apply manual controls or an ordered recipe object with an ops array","id ops from preview","id ops"),
         ("auto_adjust","Apply automatic adjustments","id from preview","id"),
         ("smart_crop","Apply a smart crop, aspect W:H","id aspect from preview","id aspect"),
         ("erase","Erase a full-size grayscale mask; poll job_status","id mask_path engine hint from","id mask_path engine"),

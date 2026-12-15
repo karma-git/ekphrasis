@@ -22,7 +22,8 @@ pub const ADJ_RANGES: [(&str, f64, f64, &str, &str); 8] = [
     ("vibrance", -100.0, 100.0, "Сочность", ""),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Crop {
     pub x: f64,
     pub y: f64,
@@ -160,6 +161,29 @@ impl Ops {
             && self.crop.is_none()
             && self.max_side.is_none()
             && self.adj.is_empty()
+    }
+
+    /// Translate the legacy controls into a normal v3 stack. The canvas op
+    /// keeps arbitrary-angle rotation and the editor's exact crop rounding.
+    pub fn recipe(&self) -> Value {
+        let mut ops = Vec::new();
+        if self.flip_h || self.flip_v {
+            ops.push(json!({"op":"flip","h":self.flip_h,"v":self.flip_v}));
+        }
+        if self.crop.is_some() || self.rotate % 90.0 != 0.0 {
+            ops.push(json!({"op":"canvas","degrees":self.rotate,"crop":self.crop}));
+        } else if self.rotate != 0.0 {
+            ops.push(json!({"op":"rotate","degrees":self.rotate}));
+        }
+        if let Some(side) = self.max_side {
+            ops.push(json!({"op":"resize","max_side":side}));
+        }
+        if !self.adj.is_empty() {
+            let mut adjust = self.adj.to_json();
+            adjust["op"] = json!("adjust");
+            ops.push(adjust);
+        }
+        json!({"version": crate::recipe::RECIPE_VERSION, "ops": ops})
     }
 
     /// Same JSON shape as Python's parsed ops; stored as the version's `ops` field.

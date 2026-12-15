@@ -250,9 +250,11 @@ impl Batches {
                         .acquire()
                         .await
                         .map_err(|e| Error::Image(e.to_string()))?;
-                    self.styles
+                    let recipe = self
+                        .styles
                         .run_script(&style.id, &dir.join(&base.file), &path, cancel.clone())
                         .await?;
+                    extra.insert("recipe".into(), recipe);
                     "Стиль применён рецептом".into()
                 }
                 Some("lut") => {

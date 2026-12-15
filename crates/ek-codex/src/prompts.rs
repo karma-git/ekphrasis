@@ -84,7 +84,7 @@ Your job:
    faces…). Do NOT write Python or any other code: the style is a declarative JSON recipe executed by
    Ekphrasis itself.
 2. Write `style.json` in the current directory:
-   {{"version": 2,
+   {{"version": 3,
      "kind": "script" or "generative",
      "brief": "<2-4 sentences describing the target look precisely enough to reproduce it on other photos>",
      "summary": "<one short sentence in Russian for the UI>",
@@ -101,6 +101,13 @@ pub const RECIPE_OPS: &str = r###"   Ops run in order; colours are 0..1 floats; 
    - {"op":"adjust","exposure":-2..2 (EV),"contrast":-100..100,"highlights":-100..100,"shadows":-100..100,
       "temperature":-100..100 (+ warmer),"tint":-100..100 (+ magenta),"saturation":-100..100,
       "vibrance":-100..100} — the same sliders as the manual editor.
+   - {"op":"auto_normalize","strength":0..1} — adaptive exposure and white balance once before all other ops.
+   - {"op":"hsl","bands":{"orange":{"hue":-180..180 (degrees),"saturation":-100..100,"luminance":-100..100}}}
+     Include one or more bands: red, orange, yellow, green, aqua, blue, purple, magenta.
+   - {"op":"clarity","amount":-1..1} or {"op":"dehaze","amount":-1..1} for local contrast.
+   - For selective light or color on adjust, hsl, clarity, dehaze, curves, split_toning, bw, lut,
+     or vignette, add "mask":"subject"|"background"|"people" or
+     "mask":{"target":"subject","feather":0..100 (px),"invert":false}. Requires local ONNX models.
    - {"op":"curves","rgb":[[x,y],…],"r":[…],"g":[…],"b":[…]} — monotone tone curves through 2..32 points
       in 0..1 (at least one curve; `rgb` first, then per channel). Use it for faded blacks, S-curves, cross-process.
    - {"op":"split_toning","shadows":{"hue":0..360,"sat":0..1},"highlights":{"hue":…,"sat":…},"balance":-1..1}

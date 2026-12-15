@@ -135,6 +135,16 @@ pub enum PhotosCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum ToolsCmd {
+    /// Render a saved recipe from its parent, optionally replacing its operation stack.
+    Rerender {
+        id: String,
+        #[arg(long)]
+        version: u32,
+        /// Replacement recipe JSON, including the ops array.
+        #[arg(long)]
+        ops: Option<String>,
+    },
+    /// Apply manual controls or a recipe JSON object with an ops array.
     Apply {
         id: String,
         #[arg(long)]

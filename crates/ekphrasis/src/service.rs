@@ -54,6 +54,54 @@ pub fn apply_tools(app: &App, pid: &str, n: u32, ops: &Ops) -> Result<PhotoMeta>
     tools::apply(&app.root, app.jobs.locks(), pid, Some(n), ops)
 }
 
+/// Apply a recipe or edit an existing stack with this library's model provider.
+pub fn apply_recipe(app: &App, pid: &str, edit: tools::RecipeEdit<'_>) -> Result<PhotoMeta> {
+    tools::apply_recipe(
+        &app.root,
+        app.jobs.locks(),
+        pid,
+        edit,
+        app.styles.resolve_mask.as_ref(),
+    )
+}
+
+/// Accept both the legacy manual controls and v3 recipe objects on every tools surface.
+pub fn apply_operations(
+    app: &App,
+    pid: &str,
+    base: Option<u32>,
+    raw: &serde_json::Value,
+) -> Result<(PhotoMeta, serde_json::Value)> {
+    if raw.get("ops").is_some() {
+        let meta = apply_recipe(app, pid, tools::RecipeEdit::New { base, recipe: raw })?;
+        Ok((meta, raw.clone()))
+    } else {
+        let ops = ek_imaging::ops::parse_ops(raw)?;
+        let meta = tools::apply(&app.root, app.jobs.locks(), pid, base, &ops)?;
+        Ok((meta, ops.to_json()))
+    }
+}
+
+/// Capture a precise one-off recipe before the runner removes its scratch
+/// file. Exclude stale files and generated-image fallback runs.
+pub fn edit_metadata(
+    dir: &std::path::Path,
+    output: &str,
+    started: std::time::SystemTime,
+) -> ek_core::meta::Extra {
+    let mut extra = ek_core::meta::Extra::new();
+    let path = dir.join(ek_codex::runner::EDIT_RECIPE);
+    let fresh = path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= started));
+    if fresh && dir.join(output).is_file() {
+        if let Ok(recipe) = ek_imaging::recipe::Recipe::load(&path) {
+            extra.insert("recipe".into(), recipe.snapshot());
+        }
+    }
+    extra
+}
+
 /// An encoded export and its suggested file name.
 pub struct Exported {
     pub bytes: Vec<u8>,
