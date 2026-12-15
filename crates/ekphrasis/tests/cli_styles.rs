@@ -24,7 +24,11 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Тёплы
 }
 
 fn command(t: &TestRoot) -> Command {
-    let mut c = Command::cargo_bin("ekphrasis").unwrap();
+    command_at(t, std::path::Path::new(env!("CARGO_BIN_EXE_ekphrasis")))
+}
+
+fn command_at(t: &TestRoot, exe: &std::path::Path) -> Command {
+    let mut c = Command::new(exe);
     let path = std::env::join_paths(std::iter::once(t.path().join("bin")).chain(
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
     ))
@@ -36,6 +40,49 @@ fn command(t: &TestRoot) -> Command {
         .arg(t.path())
         .arg("--json");
     c
+}
+
+#[test]
+fn moved_gui_compiles_style_with_sibling_renderer() {
+    let t = fixture_root();
+    fake_codex(&t);
+    // Exercise the same current_exe() path as the GUI without a window server.
+    let bin = t.path().join("Sam's $Photos/Ekphrasis.app/Contents/MacOS");
+    std::fs::create_dir_all(&bin).unwrap();
+    let binary = env!("CARGO_BIN_EXE_ekphrasis");
+    let gui = bin.join("ekphrasis-mac");
+    std::fs::copy(binary, &gui).unwrap();
+    let check = command_at(&t, &gui).arg("doctor").output().unwrap();
+    let checks: Value = serde_json::from_slice(&check.stdout).unwrap();
+    assert!(checks.as_array().unwrap().iter().any(|c| {
+        c["name"] == "renderer"
+            && c["ok"] == false
+            && c["detail"].as_str().unwrap().contains("ekphrasis")
+    }));
+
+    std::fs::copy(binary, bin.join("ekphrasis")).unwrap();
+    let out = command_at(&t, &gui)
+        .args([
+            "styles",
+            "create",
+            "--from-photo",
+            "a1b2c3d4e5f6",
+            "--name",
+            "Warm",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let style: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let dir = t.path().join("styles").join(style["id"].as_str().unwrap());
+    assert_eq!(style["kind"], "script");
+    assert!(std::fs::read_to_string(dir.join("render.txt"))
+        .unwrap()
+        .contains("MAE"));
 }
 fn json(t: &TestRoot, args: &[&str]) -> Value {
     let result = command(t).args(args).output().unwrap();

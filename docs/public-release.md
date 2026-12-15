@@ -48,20 +48,16 @@ sandbox; the full suite passed when rerun outside it using an isolated scratch
 directory. Real-model/performance tests marked ignored were not enabled. Cargo
 reported an upstream future-compatibility warning for `block` 0.1.6.
 
-## Known packaging gap
-
-Tracked in [issue #9](https://github.com/karma-git/ekphrasis/issues/9).
-
-The current bundle script installs only `ekphrasis-mac`, and `renderer()` currently
-accepts only a running executable named `ekphrasis`. The Mac app therefore lacks the
-CLI renderer for recipe-based edits/style compilation. The CLI workflow has a renderer.
-Fix bundling and sibling-binary discovery, then smoke-test them before advertising a
-fully working Mac recipe workflow. This documentation change does not patch that code.
-
 ## Before distributing a Mac binary
 
-- [ ] Build on the supported macOS/Apple Silicon target and smoke-test the bundle on
-  a clean machine, including recipe rendering through the bundled/discoverable CLI.
+- [ ] Run `bash scripts/bundle-mac.sh` on macOS/Apple Silicon. Check both
+  `ekphrasis-mac` and `ekphrasis` in `Contents/MacOS` and verify the signature
+  with `codesign --verify --deep --strict target/bundle/Ekphrasis.app`.
+- [ ] Move the bundle to a folder containing spaces on a clean machine with Codex
+  configured and no standalone Ekphrasis CLI. Launch with a disposable library
+  and isolated `EKPHRASIS_GUI_PROFILE`. Check that Settings → Environment shows
+  the moved renderer path. Run a precise edit and compile a script style,
+  verifying that both use the bundled `ekphrasis style-render` command.
 - [ ] Review dependency and native-runtime license notices for the locked graph;
   include required license texts in the distributed artifact.
 - [ ] Keep downloaded model weights out of the artifact unless their exact

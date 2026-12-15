@@ -15,9 +15,16 @@ contents="$bundle/Contents"
 iconset="$target_dir/bundle/AppIcon.iconset"
 
 export MACOSX_DEPLOYMENT_TARGET=13.0
-cargo build --release --target aarch64-apple-darwin -p ekphrasis-mac -j "${CARGO_BUILD_JOBS:-2}"
+cargo build --release --locked --target aarch64-apple-darwin \
+  -p ekphrasis-mac -p ekphrasis -j "${CARGO_BUILD_JOBS:-2}"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$iconset"
-install -m 755 "$target_dir/aarch64-apple-darwin/release/ekphrasis-mac" "$contents/MacOS/ekphrasis-mac"
+for binary in ekphrasis-mac ekphrasis; do
+  install -m 755 "$target_dir/aarch64-apple-darwin/release/$binary" "$contents/MacOS/$binary"
+  dependencies="$(otool -L "$contents/MacOS/$binary")"
+  case "$dependencies" in
+    *libonnxruntime*) printf 'Unexpected linked libonnxruntime dependency in %s.\n' "$binary" >&2; exit 1 ;;
+  esac
+done
 cp "$assets/Info.plist" "$contents/Info.plist"
 
 # Keep the vector source editable; rasterize using the macOS SVG reader.
@@ -29,10 +36,10 @@ for side in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
-case "$(otool -L "$contents/MacOS/ekphrasis-mac")" in
-  *libonnxruntime*) printf 'Unexpected linked libonnxruntime dependency.\n' >&2; exit 1 ;;
-esac
 plutil -lint "$contents/Info.plist"
-codesign --force --deep -s - "$bundle"
+# Sign nested code first so the bundle seals the signed renderer.
+codesign --force -s - "$contents/MacOS/ekphrasis"
+codesign --force -s - "$bundle"
 codesign --verify --deep --strict "$bundle"
+"$contents/MacOS/ekphrasis" style-render --help >/dev/null
 printf 'Built: %s\n' "$bundle"

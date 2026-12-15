@@ -1211,6 +1211,7 @@ dependencies = [
  "image",
  "libc",
  "serde_json",
+ "shlex",
  "tokio",
  "tokio-util",
 ]

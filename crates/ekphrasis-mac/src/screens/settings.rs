@@ -111,6 +111,7 @@ fn check_detail(c: &ekphrasis::doctor::Check) -> String {
     }
     match c.name {
         "codex" if !c.ok => "Codex CLI not found in PATH".into(),
+        "renderer" if !c.ok => "Recipe renderer ekphrasis is missing or not executable".into(),
         "login" => {
             if c.ok {
                 "Signed in to Codex".into()
@@ -128,6 +129,7 @@ fn check_hint(c: &ekphrasis::doctor::Check) -> &str {
     }
     match c.name {
         "codex" => "Install Codex CLI and run `codex login` in Terminal",
+        "renderer" => "Reinstall the complete Ekphrasis.app bundle and restart the app",
         "login" => "Run `codex login` in Terminal",
         "data" => "Choose a writable folder",
         _ => "Downloads on first use of Erase & Background",

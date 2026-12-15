@@ -29,7 +29,7 @@ export EKPHRASIS_ROOT="$HOME/Pictures/Ekphrasis"
 ekphrasis doctor
 ```
 
-`doctor` checks Codex, model availability, and write access. Missing Codex or models
+`doctor` checks Codex, the recipe renderer, model availability, and write access. Missing Codex or models
 does not mean every local adjustment is unavailable. Models are downloaded on demand.
 
 ## Mac app
@@ -41,11 +41,16 @@ bash scripts/bundle-mac.sh
 open target/bundle/Ekphrasis.app
 ```
 
-The script builds for `aarch64-apple-darwin`, creates
-`target/bundle/Ekphrasis.app`, and applies an ad-hoc signature. This is not a
-universal Intel/Apple Silicon build or an Apple-notarized release. You can move the
-bundle to Applications. If macOS blocks your own trusted build, use the system's
-Open/Open Anyway flow; do not disable Gatekeeper globally.
+The script builds the Mac app and CLI for `aarch64-apple-darwin`, packages them
+together in `target/bundle/Ekphrasis.app`, and verifies an ad-hoc signature.
+Move the entire bundle to Applications or another folder. The app finds its
+`ekphrasis` recipe renderer beside `ekphrasis-mac` in `Contents/MacOS` after
+the move. Precise edits and style compilation need no separate Ekphrasis CLI
+installation. Codex features still require the authenticated Codex CLI.
+
+This Apple Silicon build is locally signed and lacks Apple notarization. If macOS
+blocks your own trusted build, use the system's Open/Open Anyway flow. Keep
+Gatekeeper enabled.
 
 Choose a new empty library folder or an existing Ekphrasis library. Presets are
 seeded into a new library. Settings → Environment shows dependency status. The UI
@@ -72,10 +77,9 @@ repository and are not relicensed by Ekphrasis.
   permissions for the library. Do not rename unrelated models to expected filenames.
 - **Photo busy:** wait for its current job to finish before changing or deleting it.
 - **Unexpected library:** pass an absolute `--root` and inspect `EKPHRASIS_ROOT`.
-- **Recipe renderer unavailable:** the current Mac bundle does not ship a CLI renderer,
-  and renderer discovery currently accepts only the running `ekphrasis` executable.
-  Use the CLI for recipe-based edits/style compilation until bundling and sibling
-  renderer discovery are implemented. Adding the CLI to PATH alone does not fix this.
+- **Recipe renderer unavailable:** check the `renderer` row in Settings → Environment.
+  If the bundled CLI is missing or cannot run, rebuild or reinstall the complete
+  app and restart it. The Mac app uses the sibling executable regardless of PATH.
 
 For older Photo Codex installations, settings/cache/log directories are migrated to
 Ekphrasis on first launch. Update scripts to use `ekphrasis` and `EKPHRASIS_*`, and

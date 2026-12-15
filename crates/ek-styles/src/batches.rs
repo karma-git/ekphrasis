@@ -1,7 +1,7 @@
 use crate::service::{Settings, Styles};
 use ek_codex::prompts::{JUDGE_TEMPLATE, STYLE_APPLY_TEMPLATE};
 use ek_codex::runner::{
-    edit_ops, finish_edit, format_prompt, generated_dir, Log, Request, NO_RENDERER,
+    edit_ops, finish_edit, format_prompt, generated_dir, renderer_arg, Log, Request, NO_RENDERER,
 };
 use ek_core::meta::{Extra, StyleMeta};
 use ek_core::store::{current_version, new_id, next_version_n, now, NewVersion};
@@ -391,7 +391,7 @@ impl Batches {
                 .collect::<Vec<_>>()
                 .join("\n");
             let renderer = self.styles.renderer.as_deref();
-            let bin = renderer.map_or_else(|| "unavailable".into(), |p| p.display().to_string());
+            let bin = renderer.map_or_else(|| "unavailable".into(), renderer_arg);
             let ops = edit_ops();
             let mut prompt = format_prompt(
                 STYLE_APPLY_TEMPLATE,

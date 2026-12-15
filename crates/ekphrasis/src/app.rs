@@ -1,5 +1,6 @@
 //! State shared by the web UI, the CLI and the MCP server.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ek_core::jobs::JobRegistry;
@@ -119,9 +120,42 @@ impl App {
 }
 
 /// The `ekphrasis` binary Codex calls to render recipes (`style-render`).
-/// Only a real binary qualifies: under `cargo test` the current exe is a test harness.
-pub fn renderer() -> Option<std::path::PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .filter(|p| p.file_stem().is_some_and(|s| s == "ekphrasis"))
+pub fn renderer() -> Option<PathBuf> {
+    renderer_for(&std::env::current_exe().ok()?)
+}
+
+fn renderer_for(exe: &Path) -> Option<PathBuf> {
+    // Only the GUI may look for a sibling. Cargo test harnesses must never
+    // pick up a nearby CLI, and moving the app must not require changing PATH.
+    match exe.file_name()?.to_str()? {
+        "ekphrasis" => Some(exe.to_owned()),
+        "ekphrasis.exe" if cfg!(windows) => Some(exe.to_owned()),
+        "ekphrasis-mac" if exe.is_absolute() => which::which(exe.with_file_name("ekphrasis")).ok(),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn renderer_is_the_cli_or_the_gui_executable_sibling_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("Photo Apps/Ekphrasis.app/Contents/MacOS");
+        fs::create_dir_all(&bin).unwrap();
+        let gui = bin.join("ekphrasis-mac");
+        let cli = bin.join("ekphrasis");
+        assert_eq!(renderer_for(&gui), None);
+        fs::write(&cli, b"").unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(renderer_for(&gui), None);
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(renderer_for(&cli), Some(cli.clone()));
+        assert_eq!(renderer_for(&gui), Some(cli));
+        assert_eq!(renderer_for(&bin.join("ekphrasis-abc123")), None);
+        assert_eq!(renderer_for(&bin.join("ekphrasis_mac-abc123")), None);
+        assert_eq!(renderer(), None, "running inside a Cargo test harness");
+    }
 }

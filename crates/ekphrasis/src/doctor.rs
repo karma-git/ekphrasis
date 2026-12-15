@@ -30,6 +30,18 @@ pub fn checks(app: &App) -> Vec<Check> {
         hint: "Установите Codex CLI и выполните `codex login` в терминале".into(),
     });
 
+    let renderer = crate::app::renderer();
+    checks.push(Check {
+        name: "renderer",
+        ok: renderer.is_some(),
+        required: false,
+        detail: renderer.map_or_else(
+            || "Рендерер рецептов ekphrasis не найден или не запускается".into(),
+            |p| p.display().to_string(),
+        ),
+        hint: "Переустановите Ekphrasis.app целиком и перезапустите приложение".into(),
+    });
+
     for m in ek_masks::models::MODELS {
         let path = app.root.models().join(m.file);
         checks.push(Check {
