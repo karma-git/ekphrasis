@@ -57,7 +57,14 @@ cp "$cli/ekphrasis" "$work/CLI smoke/"
 test -s "$work/render.png"
 image="Ekphrasis-$version-macos-arm64.dmg"
 archive="ekphrasis-$version-macos-arm64.tar.gz"
-hdiutil create -volname Ekphrasis -srcfolder "$dmg" -format UDZO "$out/$image"
+# Automatic sizing can run out of space inside the image while copying the app.
+# Count the staged file sizes without following the Applications symlink.
+payload_bytes="$(find "$dmg" -type f -exec stat -f %z {} + | awk '{n += $1} END {printf "%.0f", n}')"
+image_mib=$(( (payload_bytes + 1048575) / 1048576 + 64 ))
+echo "Staging $payload_bytes bytes in a $image_mib MiB volume"
+df -h "$out"
+hdiutil create -volname Ekphrasis -size "${image_mib}m" -fs HFS+ \
+  -srcfolder "$dmg" -format UDZO "$out/$image"
 hdiutil verify "$out/$image"
 COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$cli" .
 tar -tzf "$out/$archive"
