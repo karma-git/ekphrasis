@@ -1,8 +1,10 @@
-//! Native macOS menu (requirement N6, design §7).
+//! Desktop commands, native macOS menu and Linux shortcuts.
 //!
 //! Copy and paste are left to iced text fields: a menu accelerator would steal those keys.
 
+#[cfg(target_os = "macos")]
 use muda::accelerator::{Accelerator, Code, Modifiers};
+#[cfg(target_os = "macos")]
 use muda::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +18,7 @@ pub enum Command {
     Styles,
 }
 
+#[cfg(target_os = "macos")]
 const ITEMS: [(Command, &str); 7] = [
     (Command::Settings, "settings"),
     (Command::Quit, "quit"),
@@ -26,10 +29,12 @@ const ITEMS: [(Command, &str); 7] = [
     (Command::Styles, "styles"),
 ];
 
+#[cfg(target_os = "macos")]
 pub fn command(id: &str) -> Option<Command> {
     ITEMS.iter().find(|(_, i)| *i == id).map(|(c, _)| *c)
 }
 
+#[cfg(target_os = "macos")]
 fn id(c: Command) -> &'static str {
     ITEMS
         .iter()
@@ -38,6 +43,7 @@ fn id(c: Command) -> &'static str {
         .unwrap()
 }
 
+#[cfg(target_os = "macos")]
 fn item(c: Command, text: &str, key: Option<Code>) -> MenuItem {
     MenuItem::with_id(
         id(c),
@@ -48,6 +54,7 @@ fn item(c: Command, text: &str, key: Option<Code>) -> MenuItem {
 }
 
 /// Build the menu bar and attach it to the app. Keep the returned menu alive.
+#[cfg(target_os = "macos")]
 pub fn install() -> Option<Menu> {
     let app = Submenu::with_items(
         "Ekphrasis",
@@ -140,10 +147,43 @@ pub fn install() -> Option<Menu> {
     Some(menu)
 }
 
+#[cfg(target_os = "linux")]
+pub fn shortcut(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Command> {
+    use iced::keyboard::{Key, Modifiers};
+    if modifiers != Modifiers::CTRL {
+        return None;
+    }
+    Some(match key.as_ref() {
+        Key::Character(",") => Command::Settings,
+        Key::Character("q") => Command::Quit,
+        Key::Character("o") => Command::Open,
+        Key::Character("e") => Command::Export,
+        Key::Character("z") => Command::Undo,
+        Key::Character("1") => Command::Gallery,
+        Key::Character("2") => Command::Styles,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn shortcuts_require_only_ctrl() {
+        use iced::keyboard::{Key, Modifiers};
+        let key = Key::Character("o".into());
+        assert_eq!(shortcut(&key, Modifiers::CTRL), Some(Command::Open));
+        assert_eq!(shortcut(&key, Modifiers::empty()), None);
+        assert_eq!(shortcut(&key, Modifiers::CTRL | Modifiers::ALT), None);
+        assert_eq!(shortcut(&Key::Character("v".into()), Modifiers::CTRL), None);
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn ids_round_trip() {
         for (c, _) in ITEMS {

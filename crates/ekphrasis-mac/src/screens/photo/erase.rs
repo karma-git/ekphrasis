@@ -84,6 +84,7 @@ pub enum Msg {
     Started(Res<()>),
     Bg(Bg),
     Color(String),
+    #[cfg(target_os = "macos")]
     PickColor,
     Blur(u32),
     Background,
@@ -412,6 +413,7 @@ impl Erase {
                 self.color = c;
                 Task::none()
             }
+            #[cfg(target_os = "macos")]
             Msg::PickColor => Task::done(Message::PickColor(self.color.clone())),
             Msg::Blur(b) => {
                 self.blur = b;
@@ -683,6 +685,21 @@ impl Erase {
                     .on_press(wrap(Msg::Color(c.into()))),
             );
         }
+        let palette = row![
+            swatches,
+            text_input("#ffffff", &self.color)
+                .style(crate::theme::input)
+                .on_input(|s| wrap(Msg::Color(s)))
+                .width(100),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        #[cfg(target_os = "macos")]
+        let palette = palette.push(
+            button(text(crate::i18n::tr("Палитра…")))
+                .style(theme::secondary)
+                .on_press(wrap(Msg::PickColor)),
+        );
         let bg = column![
             text(crate::i18n::tr("Фон"))
                 .size(crate::theme::HEADING)
@@ -701,18 +718,7 @@ impl Erase {
                 |b| wrap(Msg::Bg(b))
             )
             .style(theme::radio),
-            row![
-                swatches,
-                text_input("#ffffff", &self.color)
-                    .style(crate::theme::input)
-                    .on_input(|s| wrap(Msg::Color(s)))
-                    .width(100),
-                button(text(crate::i18n::tr("Палитра…")))
-                    .style(theme::secondary)
-                    .on_press(wrap(Msg::PickColor)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            palette,
             radio(
                 crate::i18n::tr("Размыть, как портретный режим"),
                 Bg::Blur,

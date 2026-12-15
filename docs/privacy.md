@@ -3,7 +3,7 @@
 ## What stays local
 
 The library stores imported originals, derived versions, prompts, replies, style
-references, downloaded models, Mac Instagram drafts and style batches. Batch records
+references, downloaded models, Instagram drafts and style batches. Batch records
 in `batches/` can contain photo names, replies, logs, errors and QA results, even
 after a photo is removed. Local tools, recipe
 rendering, LUTs, and ONNX inference run on your computer. Downloading missing models
@@ -24,10 +24,10 @@ identifiers, copyright, and an embedded thumbnail from before any edits. This
 sidecar stays separate from working images.
 
 **Export includes EXIF by default**, even for cropped or retouched versions.
-For a private copy, choose **Remove EXIF** on Mac, use `export --strip-metadata`,
+For a private copy, choose **Remove EXIF** in the app, use `export --strip-metadata`,
 or set MCP `export_photo`'s `strip_metadata` to `true`. This removes the whole
 EXIF block from that export and keeps the generic sRGB profile. It leaves the
-library sidecar and earlier exports unchanged. The Mac Instagram post exporter
+library sidecar and earlier exports unchanged. The Instagram post exporter
 always omits EXIF from its JPEGs.
 
 ## What leaves the computer
@@ -46,14 +46,21 @@ batch, enabling QA can send images to **both** configured providers. Stopping a
 request locally cannot retract images already sent or prevent a provider charge.
 
 Set API keys in the application environment. Provider selection is stored in
-Mac settings when saved. Keys are never saved there or in a library. Only use
+desktop settings when saved. Keys are never saved there or in a library. Only use
 trusted compatible endpoints. Remote endpoints require HTTPS, redirects are
 refused and custom endpoints use their own optional key.
 
 Ekphrasis does not bundle a shared account or credential. Do not publish credentials,
 private photos, or logs containing sensitive prompts in issues or pull requests.
 
-## Mac application files
+## Desktop application files
+
+On Linux the defaults are `~/.config/ekphrasis/settings.json`,
+`~/.cache/ekphrasis/` and `~/.local/state/ekphrasis/logs/`. The app respects
+`XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME`. The library stays
+in the folder you choose.
+
+On macOS the default paths are as follows.
 
 | Data | Default location |
 | --- | --- |

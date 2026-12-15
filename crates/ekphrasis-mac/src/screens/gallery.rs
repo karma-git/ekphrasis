@@ -572,9 +572,14 @@ impl Gallery {
         };
         let gallery: Element<'_, Message> = column![
             header,
-            text(crate::i18n::tr(
-                "PNG, JPEG, WebP, HEIC — можно перетащить в окно"
-            ))
+            text(if cfg!(target_os = "macos") {
+                crate::i18n::tr("PNG, JPEG, WebP, HEIC — можно перетащить в окно")
+            } else {
+                crate::i18n::choose(
+                    "PNG, JPEG, WebP — можно перетащить в окно",
+                    "PNG, JPEG, WebP — drop files here",
+                )
+            })
             .style(muted),
             triage,
             bar,

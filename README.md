@@ -1,16 +1,20 @@
 # Ekphrasis
 
-A Rust photo editor with a native macOS app, a CLI, and an MCP server.
+A Rust photo editor with a native Linux and macOS app, a CLI, and an MCP server.
 Describe an edit in words, refine it with local tools, and keep every result in a
 branching version history.
 
 *Ekphrasis* (ἔκφρασις) means a verbal description of a work of art. The project was
 previously called Photo Codex.
 
-**Status:** experimental. The Mac app targets Apple Silicon and macOS 13+.
-[Download the DMG or CLI](https://github.com/karma-git/ekphrasis/releases)
-and [verify the checksum before opening](docs/installation.md#download-for-apple-silicon).
-The app is ad-hoc signed and has no Apple notarization.
+[Download a pre-release](https://github.com/karma-git/ekphrasis/releases)
+and verify its checksum before opening. These builds are experimental.
+
+| Platform | Download | Installation |
+| --- | --- | --- |
+| Linux x86-64 | Desktop app and CLI together in a `.deb` or `.tar.gz` | [Ubuntu 24.04 and compatible systems](docs/installation.md#download-for-linux) |
+| macOS 13+ on Apple Silicon | App DMG or standalone CLI archive | [Ad-hoc signing and first launch](docs/installation.md#download-for-apple-silicon) |
+
 There is no web UI or built-in HTTP server.
 
 ![The Mac editor with a launch photo and four versions](site/content/screens/photo.png)
@@ -33,8 +37,8 @@ and adding a vignette creates **v3** while keeping both earlier edits.
   original and keep the edit history.
 - **Version history:** continue from an earlier version without overwriting the
   original. Export JPEG, WebP, or PNG separately.
-- **Mac workflow:** Russian/English UI, HEIC/HEIF import through macOS, and Instagram
-  carousel drafts with image and caption export. Publishing is manual.
+- **Desktop workflow** includes a Russian/English UI and Instagram carousel drafts
+  with image and caption export. The Mac app also imports HEIC/HEIF.
 - **Automation:** CLI and stdio MCP tools share the editor's Rust services.
 
 Local tools work independently of AI. Codex CLI is the default for AI features.
@@ -82,7 +86,8 @@ ekphrasis edit PHOTO_ID "Make the light warmer"
 ekphrasis export PHOTO_ID --format jpeg -o "$HOME/Desktop/edited.jpg"
 ```
 
-For the native Mac app, run from the repository root:
+For the [Linux desktop app](docs/installation.md#linux-desktop-build), build both
+executables and keep them together. For the native Mac app, run from the repository root:
 
 ```sh
 bash scripts/bundle-mac.sh
@@ -100,7 +105,7 @@ are excluded from its build.
 
 | Guide | Contents |
 | --- | --- |
-| [Installation](docs/installation.md) | CLI, Mac bundle, Codex, models, troubleshooting |
+| [Installation](docs/installation.md) | Linux packages, CLI, Mac bundle, Codex, models, troubleshooting |
 | [User guide](docs/user-guide.md) | Import, tools, masks, versions, styles, batches, export |
 | [CLI reference](docs/cli.md) | Commands, examples, root selection, exit codes |
 | [MCP reference](docs/mcp.md) | Client configuration, tool names, asynchronous jobs |

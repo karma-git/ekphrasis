@@ -1,4 +1,4 @@
-name: Mac distribution
+name: Desktop distribution
 
 on:
   workflow_dispatch:
@@ -66,9 +66,38 @@ jobs:
             target/shots/series.jpg
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - name: Install packaging and virtual display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev desktop-file-utils xvfb xauth \
+            libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 fonts-dejavu-core
+      - name: Build the Linux app and CLI
+        run: cargo build --release --locked -p ekphrasis-mac -p ekphrasis
+      - name: Package, extract and run the CLI and desktop app
+        run: bash scripts/release/linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: target/distribution/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        with:
+          name: linux-screenshots
+          path: target/shots/
+          if-no-files-found: error
+
   draft:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: package
+    needs: [package, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,12 +105,19 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: macos-arm64
+          path: mac
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux-x86_64
+          path: linux
       - name: Verify the artifacts and create a draft for maintainer review
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp mac/*.dmg mac/*.tar.gz linux/*.deb linux/*.tar.gz .
+          cat mac/SHA256SUMS linux/SHA256SUMS > SHA256SUMS
           sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag --title "Ekphrasis $GITHUB_REF_NAME" \
-            --notes "Apple Silicon, macOS 13+. Ad-hoc signed. Review installation and checksum instructions before opening." \
-            ./*.dmg ./*.tar.gz SHA256SUMS
+            --notes "Linux x86-64 and Apple Silicon macOS 13+. Mac builds are ad-hoc signed. Review installation and checksum instructions before opening." \
+            ./*.dmg ./*.deb ./*.tar.gz SHA256SUMS

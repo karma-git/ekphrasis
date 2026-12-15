@@ -705,6 +705,7 @@ impl PhotoScreen {
         self.load_picture(ctx, self.shown)
     }
 
+    #[cfg(any(test, target_os = "macos"))]
     pub fn pinch(&mut self, ctx: &Ctx, delta: f32, point: iced::Point) -> Task<Message> {
         let bounds = self.view.bounds.get();
         if self.tab != Tab::Codex || !bounds.contains(point) {
@@ -903,9 +904,14 @@ impl PhotoScreen {
                 .on_press(Message::Photo(Msg::Stop))
                 .into()
         } else {
+            let shortcut = if cfg!(target_os = "macos") {
+                "⌘↵"
+            } else {
+                "Ctrl+Enter"
+            };
             let label = crate::trf!(
-                "Редактировать v{} → v{}   ⌘↵",
-                "Edit v{} → v{}   ⌘↵",
+                "Редактировать v{} → v{}   {shortcut}",
+                "Edit v{} → v{}   {shortcut}",
                 self.shown,
                 self.next_n()
             );

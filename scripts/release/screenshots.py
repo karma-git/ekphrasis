@@ -1,4 +1,5 @@
 """Reproduce the documentation screenshots without a personal library or account."""
+import argparse
 import hashlib
 import json
 import os
@@ -9,7 +10,6 @@ import tempfile
 
 REPO = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")).resolve()
-BIN = TARGET / "bundle/Ekphrasis.app/Contents/MacOS"
 # Public-domain and CC0 examples. See THIRD_PARTY_NOTICES.md for attribution.
 PHOTOS = {
     "rocket.jpg": ("a1b2c3d4e5f6", [640, 427], "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c"),
@@ -64,20 +64,25 @@ def prepare(root, cli):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linux-bin", type=Path, help="directory with the extracted Linux executables")
+    args = parser.parse_args()
+    binaries = args.linux_bin or TARGET / "bundle/Ekphrasis.app/Contents/MacOS"
+    gui = "ekphrasis-gui" if args.linux_bin else "ekphrasis-mac"
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp) / "Sample library"
         profile = Path(temp) / "Profile"
         (profile / "support").mkdir(parents=True)
         save(profile / "support/settings.json", {"root": str(root)})
-        prepare(root, BIN / "ekphrasis")
+        prepare(root, binaries / "ekphrasis")
         shots = Path(temp) / "shots"
         shots.mkdir()
         frames = [f"{pid}@{n}" for n in (0, 1) for pid, _, _ in PHOTOS.values()]
-        subprocess.run([BIN / "ekphrasis", "--root", root, "contact-sheet",
+        subprocess.run([binaries / "ekphrasis", "--root", root, "contact-sheet",
                         *frames, "--columns", "3", "-o", shots / "series.jpg"], check=True)
         env = dict(os.environ, EKPHRASIS_GUI_PROFILE=str(profile), EKPHRASIS_GUI_SHOTS=str(shots),
                    EKPHRASIS_GUI_THEME="dark", ICED_BACKEND="tiny-skia")
-        subprocess.run([BIN / "ekphrasis-mac"], env=env, timeout=100, check=True)
+        subprocess.run([binaries / gui], env=env, timeout=100, check=True)
         dest = TARGET / "shots"
         dest.mkdir(exist_ok=True)
         shutil.copyfile(shots / "series.jpg", dest / "series.jpg")

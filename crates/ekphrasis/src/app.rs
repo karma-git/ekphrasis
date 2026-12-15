@@ -149,7 +149,9 @@ fn renderer_for(exe: &Path) -> Option<PathBuf> {
     match exe.file_name()?.to_str()? {
         "ekphrasis" => Some(exe.to_owned()),
         "ekphrasis.exe" if cfg!(windows) => Some(exe.to_owned()),
-        "ekphrasis-mac" if exe.is_absolute() => which::which(exe.with_file_name("ekphrasis")).ok(),
+        "ekphrasis-mac" | "ekphrasis-gui" if exe.is_absolute() => {
+            which::which(exe.with_file_name("ekphrasis")).ok()
+        }
         _ => None,
     }
 }
@@ -172,7 +174,8 @@ mod tests {
         assert_eq!(renderer_for(&gui), None);
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(renderer_for(&cli), Some(cli.clone()));
-        assert_eq!(renderer_for(&gui), Some(cli));
+        assert_eq!(renderer_for(&gui), Some(cli.clone()));
+        assert_eq!(renderer_for(&bin.join("ekphrasis-gui")), Some(cli));
         assert_eq!(renderer_for(&bin.join("ekphrasis-abc123")), None);
         assert_eq!(renderer_for(&bin.join("ekphrasis_mac-abc123")), None);
         assert_eq!(renderer(), None, "running inside a Cargo test harness");
