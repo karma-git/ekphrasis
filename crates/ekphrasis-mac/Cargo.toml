@@ -3,7 +3,7 @@ name = "ekphrasis-mac"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Ekphrasis: native macOS app"
+description = "Ekphrasis: desktop app for macOS and Linux"
 
 [[bin]]
 name = "ekphrasis-mac"
@@ -25,7 +25,6 @@ tokio-util.workspace = true
 image.workspace = true
 fs2.workspace = true
 iced = { version = "0.14", features = ["wgpu", "image", "canvas", "tokio", "advanced"] }
-muda = "0.21"
 rfd = "0.18"
 dark-light = "3"
 notify = "8"
@@ -35,6 +34,9 @@ tracing-appender = "0.2"
 directories = "6"
 lru = "0.19"
 which = "7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.21"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSWindow", "NSView", "NSColorPanel", "NSColor", "NSColorSpace", "block2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSNotification", "NSOperation", "NSString", "NSObject", "block2"] }

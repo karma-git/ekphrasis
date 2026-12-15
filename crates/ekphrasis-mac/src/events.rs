@@ -119,10 +119,17 @@ pub fn watch_disk(
 /// Things from outside iced: menu clicks and second launches.
 #[derive(Debug, Clone, PartialEq)]
 pub enum External {
+    #[cfg(target_os = "macos")]
     Menu(String),
     Activate,
+    #[cfg(target_os = "macos")]
     Color(String),
-    Pinch { delta: f32, x: f32, y: f32 },
+    #[cfg(target_os = "macos")]
+    Pinch {
+        delta: f32,
+        x: f32,
+        y: f32,
+    },
 }
 
 type Channel = (
@@ -143,6 +150,7 @@ pub fn external_sender() -> mpsc::UnboundedSender<External> {
 }
 
 /// Forward muda menu clicks into the external channel.
+#[cfg(target_os = "macos")]
 pub fn forward_menu_events() {
     let tx = external_sender();
     muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {

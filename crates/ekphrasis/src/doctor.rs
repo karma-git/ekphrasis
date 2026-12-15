@@ -43,7 +43,7 @@ pub fn checks(app: &App) -> Vec<Check> {
             || "Рендерер рецептов ekphrasis не найден или не запускается".into(),
             |p| p.display().to_string(),
         ),
-        hint: "Переустановите Ekphrasis.app целиком и перезапустите приложение".into(),
+        hint: "Переустановите Ekphrasis вместе с CLI и перезапустите приложение".into(),
     });
 
     for (name, role) in [("vision", Role::Vision), ("images", Role::Image)] {

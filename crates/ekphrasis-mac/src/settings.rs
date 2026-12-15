@@ -1,4 +1,4 @@
-//! `~/Library/Application Support/Ekphrasis/settings.json` (requirement R1.2).
+//! Per-user desktop settings and cache paths.
 
 use std::path::{Path, PathBuf};
 
@@ -12,20 +12,34 @@ pub struct Settings {
     pub providers: Option<ekphrasis::providers::Config>,
 }
 
-/// `~/Library/Application Support/Ekphrasis`.
+/// Location of settings and the single-instance socket.
 pub fn support_dir() -> PathBuf {
     if let Some(profile) = profile_dir() {
         return profile.join("support");
     }
-    home().join("Library/Application Support/Ekphrasis")
+    #[cfg(target_os = "macos")]
+    {
+        home().join("Library/Application Support/Ekphrasis")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        xdg().config_dir().to_owned()
+    }
 }
 
-/// `~/Library/Caches/Ekphrasis`.
+/// Generated previews.
 pub fn cache_dir() -> PathBuf {
     if let Some(profile) = profile_dir() {
         return profile.join("cache");
     }
-    home().join("Library/Caches/Ekphrasis")
+    #[cfg(target_os = "macos")]
+    {
+        home().join("Library/Caches/Ekphrasis")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        xdg().cache_dir().to_owned()
+    }
 }
 
 /// An optional isolated profile for testing the packaged app without personal settings.
@@ -35,6 +49,13 @@ pub fn profile_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+#[cfg(target_os = "linux")]
+pub fn xdg() -> directories::ProjectDirs {
+    directories::ProjectDirs::from_path("ekphrasis".into())
+        .expect("a home directory is required to store desktop settings")
+}
+
+#[cfg(target_os = "macos")]
 pub fn home() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -43,12 +64,14 @@ pub fn home() -> PathBuf {
 
 /// The app was called "Photo Codex": move its settings, cache and logs under the new name
 /// once, so the chosen folder is remembered. Skipped for test profiles.
+#[cfg(target_os = "macos")]
 pub fn migrate_legacy_dirs() {
     if profile_dir().is_none() {
         migrate_legacy_in(&home());
     }
 }
 
+#[cfg(target_os = "macos")]
 fn migrate_legacy_in(home: &Path) {
     for parent in [
         "Library/Application Support",
@@ -125,6 +148,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn legacy_dirs_move_once() {
         let t = tempfile::tempdir().unwrap();
         let support = t.path().join("Library/Application Support");

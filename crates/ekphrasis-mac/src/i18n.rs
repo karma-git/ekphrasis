@@ -1,6 +1,9 @@
 //! System language selection and UI strings. User text and photo metadata stay untouched.
+#[cfg(target_os = "macos")]
 use core_foundation::array::{CFArray, CFArrayRef};
+#[cfg(target_os = "macos")]
 use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+#[cfg(target_os = "macos")]
 use core_foundation::string::CFString;
 use std::sync::OnceLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,6 +12,7 @@ pub enum Language {
     English,
 }
 static LANGUAGE: OnceLock<Language> = OnceLock::new();
+#[cfg(target_os = "macos")]
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFLocaleCopyPreferredLanguages() -> CFArrayRef;
@@ -16,13 +20,14 @@ unsafe extern "C" {
 pub fn select(preferred: &[String]) -> Language {
     if preferred
         .first()
-        .is_some_and(|s| s.split(['-', '_']).next() == Some("ru"))
+        .is_some_and(|s| s.split(['-', '_', '.', '@']).next() == Some("ru"))
     {
         Language::Russian
     } else {
         Language::English
     }
 }
+#[cfg(target_os = "macos")]
 pub fn init() {
     let raw = unsafe { CFLocaleCopyPreferredLanguages() };
     let preferred = if raw.is_null() {
@@ -36,6 +41,14 @@ pub fn init() {
         strings
     };
     let _ = LANGUAGE.set(select(&preferred));
+}
+#[cfg(target_os = "linux")]
+pub fn init() {
+    let preferred = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty());
+    let _ = LANGUAGE.set(select(preferred.as_slice()));
 }
 pub fn language() -> Language {
     *LANGUAGE.get().unwrap_or(&Language::Russian)
@@ -306,6 +319,8 @@ mod tests {
         assert_eq!(select(&["en-GB".into(), "ru".into()]), Language::English);
         assert_eq!(select(&["fr".into()]), Language::English);
         assert_eq!(select(&[]), Language::English);
+        assert_eq!(select(&["ru.UTF-8".into()]), Language::Russian);
+        assert_eq!(select(&["ru_RU.UTF-8".into()]), Language::Russian);
     }
     #[test]
     fn translates_ui_but_preserves_user_text() {

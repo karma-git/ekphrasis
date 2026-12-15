@@ -117,6 +117,11 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
                 if let Ok(path) = ek_core::store::version(meta, screen.shown)
                     .and_then(|v| ctx.app.root.version_path(&screen.pid, &v.file))
                 {
+                    #[cfg(target_os = "linux")]
+                    if let Some(folder) = path.parent() {
+                        let _ = std::process::Command::new("xdg-open").arg(folder).spawn();
+                    }
+                    #[cfg(target_os = "macos")]
                     let _ = std::process::Command::new("open")
                         .arg("-R")
                         .arg(path)

@@ -1,4 +1,4 @@
-//! Log file `~/Library/Logs/Ekphrasis/app.log`, rotated daily (requirement N10).
+//! Per-user log, rotated daily.
 
 use std::path::PathBuf;
 
@@ -8,10 +8,17 @@ pub fn log_dir() -> PathBuf {
     if let Some(profile) = crate::settings::profile_dir() {
         return profile.join("logs");
     }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("Library/Logs/Ekphrasis")
+    #[cfg(target_os = "macos")]
+    {
+        crate::settings::home().join("Library/Logs/Ekphrasis")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dirs = crate::settings::xdg();
+        dirs.state_dir()
+            .unwrap_or(dirs.data_local_dir())
+            .join("logs")
+    }
 }
 
 /// Start logging; keep the guard alive for the whole run so lines are flushed.

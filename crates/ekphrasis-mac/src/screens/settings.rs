@@ -183,7 +183,7 @@ fn check_hint(c: &ekphrasis::doctor::Check) -> &str {
     match c.name {
         "vision" | "images" => &c.hint,
         "codex" => "Install Codex CLI and run `codex login` in Terminal",
-        "renderer" => "Reinstall the complete Ekphrasis.app bundle and restart the app",
+        "renderer" => "Reinstall Ekphrasis with both the app and the CLI, then restart",
         "login" => "Run `codex login` in Terminal",
         "data" => "Choose a writable folder",
         _ => "Downloads on first use of Erase & Background",

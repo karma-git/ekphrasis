@@ -68,6 +68,7 @@ pub enum Choice {
 pub enum Message {
     Booted(Res<Booted>),
     PickRoot,
+    #[cfg(target_os = "macos")]
     PickColor(String),
     RootChosen(Option<PathBuf>),
     Nav(Route),
@@ -152,7 +153,9 @@ pub struct State {
     drops: Vec<PathBuf>,
     quit_when_idle: bool,
     pending_root: Option<PathBuf>,
+    #[cfg(target_os = "macos")]
     _menu: Option<muda::Menu>,
+    #[cfg(target_os = "macos")]
     _color_panel: Option<crate::colors::Panel>,
 }
 
@@ -187,12 +190,13 @@ pub async fn boot_root(
 
 /// Native "open images" dialog; empty when cancelled.
 pub async fn pick_images() -> Vec<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let formats = ["png", "jpg", "jpeg", "webp", "heic", "heif"];
+    #[cfg(target_os = "linux")]
+    let formats = ["png", "jpg", "jpeg", "webp"];
     rfd::AsyncFileDialog::new()
         .set_title(crate::i18n::tr("Открыть фото"))
-        .add_filter(
-            crate::i18n::tr("Изображения"),
-            &["png", "jpg", "jpeg", "webp", "heic", "heif"],
-        )
+        .add_filter(crate::i18n::tr("Изображения"), &formats)
         .pick_files()
         .await
         .map(|files| files.into_iter().map(|f| f.path().to_path_buf()).collect())
@@ -255,7 +259,9 @@ impl State {
     pub fn boot() -> (Self, Task<Message>) {
         let settings_dir = settings::support_dir();
         let settings = Settings::load(&settings_dir);
+        #[cfg(target_os = "macos")]
         let menu = menu::install();
+        #[cfg(target_os = "macos")]
         events::forward_menu_events();
         let mut s = Self {
             mode: Mode::detect(),
@@ -272,7 +278,9 @@ impl State {
             drops: vec![],
             quit_when_idle: false,
             pending_root: None,
+            #[cfg(target_os = "macos")]
             _menu: menu,
+            #[cfg(target_os = "macos")]
             _color_panel: None,
         };
         let task = match s.settings.root.clone().filter(|r| r.is_dir()) {
@@ -500,6 +508,7 @@ impl State {
                 Task::done(Message::ShotNext(i + 1))
             }
             Message::PickRoot => Task::perform(pick_folder(), Message::RootChosen),
+            #[cfg(target_os = "macos")]
             Message::PickColor(initial) => {
                 self._color_panel = crate::colors::Panel::open(&initial);
                 Task::none()
@@ -585,18 +594,21 @@ impl State {
                 self.refresh(source)
             }
             Message::External(External::Activate) => window::latest().and_then(window::gain_focus),
+            #[cfg(target_os = "macos")]
             Message::External(External::Color(hex)) => match (&self.ctx, &mut self.screen) {
                 (Some(ctx), Screen::Photo(p)) if p.tab == Tab::Erase => {
                     p.update(ctx, photo::Msg::Erase(photo::erase::Msg::Color(hex)))
                 }
                 _ => Task::none(),
             },
+            #[cfg(target_os = "macos")]
             Message::External(External::Pinch { delta, x, y }) => {
                 match (&self.ctx, &mut self.screen) {
                     (Some(ctx), Screen::Photo(p)) => p.pinch(ctx, delta, iced::Point::new(x, y)),
                     _ => Task::none(),
                 }
             }
+            #[cfg(target_os = "macos")]
             Message::External(External::Menu(id)) => match menu::command(&id) {
                 Some(c) => self.command(c),
                 None => Task::none(),
@@ -796,6 +808,12 @@ impl State {
         let Some(ctx) = self.ctx.clone() else {
             return Task::none();
         };
+        #[cfg(target_os = "linux")]
+        if pressed && self.modal.is_none() {
+            if let Some(command) = menu::shortcut(&key, modifiers) {
+                return self.command(command);
+            }
+        }
         match &mut self.screen {
             Screen::Gallery(g)
                 if pressed
@@ -1090,7 +1108,9 @@ mod tests {
             drops: vec![],
             quit_when_idle: false,
             pending_root: None,
+            #[cfg(target_os = "macos")]
             _menu: None,
+            #[cfg(target_os = "macos")]
             _color_panel: None,
         }
     }
@@ -1242,12 +1262,26 @@ mod tests {
     }
 
     #[test]
-    fn menu_gallery_switches_screen() {
+    fn desktop_commands_switch_screens() {
         let (_t, ctx, _) = fake_ctx_with_codex();
         let mut s = state_with(ctx);
+        #[cfg(target_os = "macos")]
         let _ = s.update(Message::External(External::Menu("styles".into())));
+        #[cfg(target_os = "linux")]
+        let _ = s.update(Message::Key(
+            keyboard::Key::Character("2".into()),
+            Modifiers::CTRL,
+            true,
+        ));
         assert!(matches!(s.screen, Screen::Styles(_)));
+        #[cfg(target_os = "macos")]
         let _ = s.update(Message::External(External::Menu("gallery".into())));
+        #[cfg(target_os = "linux")]
+        let _ = s.update(Message::Key(
+            keyboard::Key::Character("1".into()),
+            Modifiers::CTRL,
+            true,
+        ));
         assert!(matches!(s.screen, Screen::Gallery(_)));
     }
 }
