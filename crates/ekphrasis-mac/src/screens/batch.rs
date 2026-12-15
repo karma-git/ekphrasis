@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use ek_styles::batches::Batch;
+use crate::i18n::choose;
+use ek_styles::batches::{Action, Batch, State};
 use iced::widget::image::Handle;
 use iced::widget::{button, column, container, image, row, scrollable, space, text};
 use iced::{Alignment, ContentFit, Element, Length, Task};
@@ -15,7 +16,23 @@ use crate::theme;
 #[derive(Debug, Clone)]
 pub enum Msg {
     Thumb(String, Res<Handle>),
-    Cancel,
+    Control(Action),
+    Tweak,
+}
+
+pub(super) fn label(b: &Batch) -> &'static str {
+    match b.state {
+        State::Running if b.testing => choose("Пробная серия", "Testing"),
+        State::Running => choose("Обработка", "Running"),
+        State::Pausing => choose("Завершение активных кадров", "Finishing active photos"),
+        State::Paused => choose("Пауза", "Paused"),
+        State::Review => choose("Проверка пробы", "Review samples"),
+        State::Cancelling => choose("Отмена", "Cancelling"),
+        State::Cancelled => choose("Отменено", "Cancelled"),
+        State::Done if b.failed() => choose("Есть ошибки", "Some failed"),
+        State::Done => choose("Готово", "Done"),
+        State::RolledBack => choose("Проба отменена", "Rolled back"),
+    }
 }
 
 pub struct BatchScreen {
@@ -35,7 +52,7 @@ impl BatchScreen {
         (s, t)
     }
 
-    /// Re-read the batch (in memory, cheap) and fetch thumbnails of new results.
+    /// Refresh the active or saved batch and fetch previews of new results.
     pub fn refresh(&mut self, ctx: &Ctx) -> Task<Message> {
         self.batch = ctx
             .app
@@ -47,30 +64,29 @@ impl BatchScreen {
         };
         let mut tasks = vec![];
         for item in &batch.items {
-            let Some(n) = item.n else { continue };
-            let key = format!("{}/{n}", item.pid);
-            if self.thumbs.contains_key(&key) {
-                continue;
+            let versions = [item.n, (batch.testing && item.sample).then_some(item.base)];
+            for n in versions.into_iter().flatten() {
+                let key = format!("{}/{n}", item.pid);
+                if self.thumbs.contains_key(&key) {
+                    continue;
+                }
+                let Ok(meta) = ctx.app.root.load_meta(&item.pid) else {
+                    continue;
+                };
+                let Ok(v) = ek_core::store::version(&meta, n) else {
+                    continue;
+                };
+                self.thumbs
+                    .insert(key.clone(), Handle::from_rgba(1, 1, vec![0, 0, 0, 0]));
+                tasks.push(Task::perform(
+                    ctx.cache.clone().load_thumb(
+                        ctx.app.root.clone(),
+                        item.pid.clone(),
+                        v.file.clone(),
+                    ),
+                    move |r| Message::Batch(Msg::Thumb(key.clone(), r)),
+                ));
             }
-            let Ok(meta) = ctx.app.root.load_meta(&item.pid) else {
-                continue;
-            };
-            let Ok(v) = ek_core::store::version(&meta, n) else {
-                continue;
-            };
-            let (cache, root, pid, file) = (
-                ctx.cache.clone(),
-                ctx.app.root.clone(),
-                item.pid.clone(),
-                v.file.clone(),
-            );
-            let k = key.clone();
-            self.thumbs
-                .insert(key, Handle::from_rgba(1, 1, vec![0, 0, 0, 0]));
-            tasks.push(Task::perform(
-                blocking(move || cache.thumb(&root, &pid, &file)),
-                move |r| Message::Batch(Msg::Thumb(k.clone(), r)),
-            ));
         }
         Task::batch(tasks)
     }
@@ -85,30 +101,59 @@ impl BatchScreen {
                 tracing::warn!("batch thumb: {e}");
                 Task::none()
             }
-            Msg::Cancel => {
-                ctx.app.batches.cancel(&self.bid);
-                Task::none()
-            }
+            Msg::Control(action) => self.control(ctx, action, false),
+            Msg::Tweak => self.control(ctx, Action::Rollback, true),
+        }
+    }
+
+    fn control(&self, ctx: &Ctx, action: Action, tweak: bool) -> Task<Message> {
+        let Some(batch) = &self.batch else {
+            return Task::none();
+        };
+        let queue = ctx.app.batches.clone();
+        let id = self.bid.clone();
+        let route = if tweak {
+            Route::Tweak(
+                batch.style_id.clone(),
+                batch.items.iter().map(|i| i.pid.clone()).collect(),
+                batch.from_original,
+            )
+        } else {
+            Route::Batch(id.clone())
+        };
+        Task::perform(
+            blocking(move || queue.control(&id, action)),
+            move |result| match result {
+                Ok(()) => Message::Nav(route.clone()),
+                Err(e) => Message::error(e),
+            },
+        )
+    }
+
+    fn photo(&self, pid: &str, version: Option<u32>, width: f32) -> Element<'_, Message> {
+        let height = width * 0.75;
+        match version.and_then(|n| self.thumbs.get(&format!("{pid}/{n}"))) {
+            Some(h) => image(h.clone())
+                .content_fit(ContentFit::Contain)
+                .width(width)
+                .height(height)
+                .into(),
+            None => container(space()).width(width).height(height).into(),
         }
     }
 
     pub fn view<'a>(&'a self, _ctx: &'a Ctx) -> Element<'a, Message> {
         let Some(b) = &self.batch else {
-            return container(
-                text(crate::i18n::tr(
-                    "Пакет не найден (приложение перезапускалось?)",
-                ))
-                .style(muted),
-            )
-            .center(Length::Fill)
-            .into();
+            return container(text(choose("Пакет не найден", "Batch not found")).style(muted))
+                .center(Length::Fill)
+                .into();
         };
         let done = b
             .items
             .iter()
             .filter(|i| i.status == "done" || i.status == "error")
             .count();
-        let mut head = row![
+        let head = row![
             button(text(crate::i18n::tr("← Стиль")))
                 .style(theme::flat)
                 .on_press(Message::Nav(Route::Style(b.style_id.clone()))),
@@ -117,18 +162,77 @@ impl BatchScreen {
                 .font(crate::theme::STRONG),
             text(crate::trf!("{done} из {}", "{done} of {}", b.items.len())).style(muted),
             space::horizontal(),
+            text(label(b)).style(muted),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        if !b.done {
-            head = head.push(
+        let mut actions = row![].spacing(10).align_y(Alignment::Center);
+        let control = |action| Message::Batch(Msg::Control(action));
+        if b.state == State::Running {
+            actions = actions.push(
+                button(text(choose("Пауза", "Pause")))
+                    .style(theme::secondary)
+                    .on_press(control(Action::Pause)),
+            );
+        }
+        if b.state == State::Paused {
+            actions = actions.push(
+                button(text(choose("Продолжить", "Resume")))
+                    .style(theme::primary)
+                    .on_press(control(Action::Resume)),
+            );
+        }
+        if matches!(b.state, State::Review | State::Done) && b.failed() {
+            actions = actions.push(
+                button(text(choose("Повторить ошибки", "Retry failed")))
+                    .style(theme::primary)
+                    .on_press(control(Action::Retry)),
+            );
+        }
+        if b.state == State::Review {
+            actions = actions
+                .push(
+                    button(text(choose(
+                        "Применить к остальным",
+                        "Approve & run remaining",
+                    )))
+                    .style(theme::primary)
+                    .on_press_maybe((!b.failed()).then_some(control(Action::Approve))),
+                )
+                .push(
+                    button(text(choose("Настроить стиль", "Tweak style")))
+                        .style(theme::secondary)
+                        .on_press(Message::Batch(Msg::Tweak)),
+                );
+        }
+        if b.testing && matches!(b.state, State::Review | State::Paused | State::Cancelled) {
+            actions = actions.push(
+                button(text(choose("Откатить пробу", "Roll back samples")))
+                    .style(theme::secondary)
+                    .on_press(control(Action::Rollback)),
+            );
+        }
+        if matches!(
+            b.state,
+            State::Running | State::Paused | State::Pausing | State::Review
+        ) {
+            actions = actions.push(
                 button(text(crate::i18n::tr("Отменить пакет")))
                     .style(theme::danger)
-                    .on_press(Message::Batch(Msg::Cancel)),
+                    .on_press(control(Action::Cancel)),
             );
         }
         let mut list = column![].spacing(8);
+        if let Some(error) = &b.queue_error {
+            list = list.push(text(error.as_str()));
+        }
+        if b.testing {
+            list = list.push(text(choose("До → После", "Before → After")).style(muted));
+        }
         for item in &b.items {
+            if b.testing && !item.sample {
+                continue;
+            }
             let status = match item.status.as_str() {
                 "queued" => crate::i18n::tr("в очереди").to_owned(),
                 "running" if !item.phase.is_empty() => format!("⏳ {}", item.phase),
@@ -145,16 +249,15 @@ impl BatchScreen {
                 ),
                 _ => format!("✖ {}", item.message),
             };
-            let thumb: Element<'_, Message> = match item
-                .n
-                .and_then(|n| self.thumbs.get(&format!("{}/{n}", item.pid)))
-            {
-                Some(h) => image(h.clone())
-                    .content_fit(ContentFit::Cover)
-                    .width(96)
-                    .height(72)
-                    .into(),
-                None => container(space()).width(96).height(72).into(),
+            let thumb: Element<'_, Message> = if b.testing {
+                row![
+                    self.photo(&item.pid, Some(item.base), 240.),
+                    self.photo(&item.pid, item.n, 240.)
+                ]
+                .spacing(8)
+                .into()
+            } else {
+                self.photo(&item.pid, item.n, 96.)
             };
             let last = item.log.last().cloned().unwrap_or_default();
             list = list.push(
@@ -181,7 +284,7 @@ impl BatchScreen {
                 .on_press(Message::Nav(Route::Photo(item.pid.clone()))),
             );
         }
-        column![head, scrollable(list).height(Length::Fill)]
+        column![head, actions.wrap(), scrollable(list).height(Length::Fill)]
             .spacing(16)
             .padding([20, 24])
             .into()

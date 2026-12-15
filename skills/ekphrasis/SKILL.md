@@ -59,7 +59,12 @@ Do not repeat a committed edit just to get a preview.
    and `edit_photo` can send photos to a provider and consume quota.
 3. Apply only to requested IDs with `apply_style`. Set `from_original` when
    appropriate. Avoid including the already edited test frame twice.
-4. Poll `job_status` with the supplied `job_id`. Compare successful outputs
+4. For a test batch, include `test_first: true` in `apply_style`. Poll
+   `job_status` with `preview: true` to see the comparison sheet at `review`.
+   Use `batch_control` with the `job_id` and `action: "approve"` when the
+   user wants the remaining frames processed. Use `rollback` to restore
+   previous selections. Find interrupted batches with `list_batches`.
+5. Poll `job_status` with the supplied `job_id`. Compare successful outputs
    in contact sheets of up to 64 frames, quoting IDs for any outliers.
    Report failures separately. For exports, use `export_photo` with the
    chosen version and an absolute output path outside the library.

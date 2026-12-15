@@ -15,6 +15,7 @@ use iced::{Alignment, ContentFit, Element, Length, Task};
 
 use crate::app::{Message, Route};
 use crate::ctx::{blocking, Ctx, Res};
+use crate::i18n::choose;
 use crate::theme;
 
 pub const CARD_W: f32 = 220.0;
@@ -33,6 +34,9 @@ pub enum Msg {
     Click(usize),
     Toggle(usize, bool),
     SelectAll(bool),
+    Filter(Filter),
+    Flag(Option<&'static str>),
+    Flagged(Res<()>),
     PickStyle(StyleChoice),
     FromOriginal(bool),
     Apply,
@@ -59,12 +63,59 @@ pub fn kind_label(kind: Option<&str>) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Picked,
+    Rejected,
+    Unflagged,
+}
+
+impl std::fmt::Display for Filter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::All => choose("Все фото", "All photos"),
+            Self::Picked => choose("Отобранные", "Picked"),
+            Self::Rejected => choose("Отклонённые", "Rejected"),
+            Self::Unflagged => choose("Без метки", "Unflagged"),
+        })
+    }
+}
+
+fn flag(photo: &PhotoMeta) -> Filter {
+    match photo.extra.get("flag").and_then(|v| v.as_str()) {
+        Some("pick") => Filter::Picked,
+        Some("reject") => Filter::Rejected,
+        _ => Filter::Unflagged,
+    }
+}
+
+fn mark(
+    app: &ekphrasis::app::App,
+    ids: &BTreeSet<String>,
+    value: Option<&str>,
+) -> ek_core::Result<()> {
+    for id in ids {
+        let _guard = app.jobs.locks().try_lock(&app.root, id)?;
+        let mut photo = app.root.load_meta(id)?;
+        if let Some(value) = value {
+            photo.extra.insert("flag".into(), value.into());
+        } else {
+            photo.extra.remove("flag");
+        }
+        app.root.save_meta(&photo)?;
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub struct Gallery {
     post: Option<Box<super::instagram::Post>>,
     pub photos: Vec<PhotoMeta>,
     pub styles: Vec<StyleChoice>,
     pub selected: BTreeSet<String>,
+    filter: Filter,
     anchor: Option<usize>,
     style: Option<StyleChoice>,
     from_original: bool,
@@ -193,7 +244,18 @@ impl Gallery {
                 Some(post) => post.update(ctx, message),
                 None => Task::none(),
             },
-            Msg::Loaded(Ok((photos, styles))) => {
+            Msg::Loaded(Ok((mut photos, styles))) => {
+                if self.filter != Filter::All {
+                    photos.retain(|p| flag(p) == self.filter);
+                }
+                if self
+                    .photos
+                    .iter()
+                    .map(|p| &p.id)
+                    .ne(photos.iter().map(|p| &p.id))
+                {
+                    self.anchor = None;
+                }
                 self.loaded = true;
                 let ids: HashSet<_> = photos.iter().map(|p| p.id.clone()).collect();
                 self.selected.retain(|id| ids.contains(id));
@@ -257,6 +319,25 @@ impl Gallery {
                 self.select_all(on);
                 Task::none()
             }
+            Msg::Filter(filter) => {
+                self.filter = filter;
+                self.selected.clear();
+                self.anchor = None;
+                self.scroll_y = 0.;
+                self.photos.clear();
+                self.loaded = false;
+                load(ctx)
+            }
+            Msg::Flag(value) => {
+                let (app, ids) = (ctx.app.clone(), self.selected.clone());
+                Task::perform(blocking(move || mark(&app, &ids, value)), |r| {
+                    Message::Gallery(Msg::Flagged(r))
+                })
+            }
+            Msg::Flagged(result) => match result {
+                Ok(()) => load(ctx),
+                Err(e) => Task::batch([load(ctx), Task::done(Message::error(e))]),
+            },
             Msg::PickStyle(s) => {
                 self.style = Some(s);
                 Task::none()
@@ -361,12 +442,16 @@ impl Gallery {
             .style(muted)
             .into()
         } else {
-            let apply = button(text(crate::i18n::tr("Применить стиль к выбранным")))
-                .style(theme::primary)
-                .on_press_maybe(
-                    (!self.selected.is_empty() && !self.applying && ctx_ready(ctx))
-                        .then_some(Message::Gallery(Msg::Apply)),
-                );
+            let apply = button(text(if self.selected.len() > 3 {
+                choose("Пробная серия", "Test batch first")
+            } else {
+                crate::i18n::tr("Применить стиль к выбранным")
+            }))
+            .style(theme::primary)
+            .on_press_maybe(
+                (!self.selected.is_empty() && !self.applying && ctx_ready(ctx))
+                    .then_some(Message::Gallery(Msg::Apply)),
+            );
             row![
                 text(crate::trf!(
                     "Выбрано: {}",
@@ -400,12 +485,40 @@ impl Gallery {
         .spacing(16)
         .align_y(Alignment::Center);
 
+        let mark_button = |label: &'static str, flag| {
+            button(text(label)).style(theme::secondary).on_press_maybe(
+                (!self.selected.is_empty()).then_some(Message::Gallery(Msg::Flag(flag))),
+            )
+        };
+        let triage = row![
+            pick_list(
+                [
+                    Filter::All,
+                    Filter::Picked,
+                    Filter::Rejected,
+                    Filter::Unflagged
+                ],
+                Some(self.filter),
+                |f| Message::Gallery(Msg::Filter(f))
+            )
+            .style(theme::pick)
+            .menu_style(theme::menu),
+            mark_button(choose("Отобрать", "Pick"), Some("pick")),
+            mark_button(choose("Отклонить", "Reject"), Some("reject")),
+            mark_button(choose("Снять метку", "Clear flag"), None),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
         let body: Element<'_, Message> = if self.loaded && self.photos.is_empty() {
             container(
-                text(crate::i18n::tr("Пока пусто — загрузите фотографию."))
-                    .size(crate::theme::HEADING)
-                    .font(crate::theme::STRONG)
-                    .style(muted),
+                text(if self.filter == Filter::All {
+                    crate::i18n::tr("Пока пусто — загрузите фотографию.")
+                } else {
+                    choose("Нет фото с такой меткой", "No matching photos")
+                })
+                .size(crate::theme::HEADING)
+                .font(crate::theme::STRONG)
+                .style(muted),
             )
             .center(Length::Fill)
             .into()
@@ -418,6 +531,7 @@ impl Gallery {
                 "PNG, JPEG, WebP, HEIC — можно перетащить в окно"
             ))
             .style(muted),
+            triage,
             bar,
             body
         ]
@@ -483,6 +597,11 @@ impl Gallery {
             edits,
             if busy { " · ⏳" } else { "" }
         );
+        let info = match flag(p) {
+            Filter::Picked => format!("✓ {} · {info}", Filter::Picked),
+            Filter::Rejected => format!("✕ {} · {info}", Filter::Rejected),
+            _ => info,
+        };
         let selected = self.selected.contains(&p.id);
         let meta = row![
             checkbox(selected)
@@ -538,6 +657,40 @@ mod tests {
         let styles = ctx.app.root.list_styles().unwrap();
         let _ = g.update(ctx, Msg::Loaded(Ok((photos, styles))), Modifiers::empty());
         g
+    }
+
+    #[test]
+    fn filter_clears_hidden_selections_and_limits_select_all_and_drafts() {
+        let (_t, ctx) = fake_ctx();
+        let mut gallery = loaded(&ctx);
+        let ids = BTreeSet::from([PID.to_owned()]);
+        mark(&ctx.app, &ids, Some("pick")).unwrap();
+        gallery.select_all(true);
+        let _ = gallery.update(&ctx, Msg::Filter(Filter::Picked), Modifiers::empty());
+        let _ = gallery.update(
+            &ctx,
+            Msg::Loaded(Ok((ctx.app.root.list_photos().unwrap(), vec![]))),
+            Modifiers::empty(),
+        );
+        assert!(gallery.selected.is_empty());
+        gallery.select_all(true);
+        assert_eq!(gallery.selected, ids);
+        let _ = gallery.update(
+            &ctx,
+            Msg::Post(crate::screens::instagram::Msg::Open),
+            Modifiers::empty(),
+        );
+        assert_eq!(gallery.post.unwrap().draft.photos.len(), 1);
+        mark(&ctx.app, &ids, Some("reject")).unwrap();
+        assert_eq!(
+            flag(&ctx.app.root.load_meta(PID).unwrap()),
+            Filter::Rejected
+        );
+        mark(&ctx.app, &ids, None).unwrap();
+        assert_eq!(
+            flag(&ctx.app.root.load_meta(PID).unwrap()),
+            Filter::Unflagged
+        );
     }
 
     #[test]

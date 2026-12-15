@@ -110,12 +110,21 @@ pub fn edit_metadata(
 
 /// An encoded export and its suggested file name.
 pub struct Exported {
+    pub version: u32,
     pub bytes: Vec<u8>,
     pub filename: String,
     pub format: Format,
 }
 
-/// Encode version `n`; the version tree is not touched.
+#[derive(Clone, Copy, Debug)]
+pub struct ExportOptions {
+    pub format: Format,
+    pub quality: u8,
+    pub max_side: Option<u32>,
+    pub strip_metadata: bool,
+}
+
+/// Encode version `n` with its original EXIF, leaving the version tree untouched.
 pub fn export(
     app: &App,
     pid: &str,
@@ -124,15 +133,47 @@ pub fn export(
     quality: u8,
     max_side: Option<u32>,
 ) -> Result<Exported> {
-    let max_side = max_side.filter(|n| *n > 0);
-    let (meta, _, image) = tools::open_version(&app.root, pid, Some(n))?;
-    let bytes = encode::encode(&image, format, quality.clamp(1, 100), max_side)?;
+    export_photo(
+        app,
+        pid,
+        Some(n),
+        ExportOptions {
+            format,
+            quality,
+            max_side: max_side.filter(|n| *n > 0),
+            strip_metadata: false,
+        },
+    )
+}
+
+/// Shared CLI, MCP and Mac export path. Stripping never reads the EXIF sidecar.
+pub fn export_photo(
+    app: &App,
+    pid: &str,
+    version: Option<u32>,
+    options: ExportOptions,
+) -> Result<Exported> {
+    let ExportOptions {
+        format,
+        quality,
+        max_side,
+        strip_metadata,
+    } = options;
+    let (meta, version, image) = tools::open_version(&app.root, pid, version)?;
+    let n = version.n;
+    let exif = if strip_metadata {
+        None
+    } else {
+        app.root.photo_exif(pid)?
+    };
+    let bytes = encode::encode_with_exif(&image, format, quality, max_side, exif)?;
     let stem = meta
         .name
         .rsplit_once('.')
         .map_or(meta.name.as_str(), |(stem, _)| stem);
     let side = max_side.map_or(String::new(), |n| format!("-{n}"));
     Ok(Exported {
+        version: n,
         bytes,
         filename: format!("{stem}-v{n}{side}{}", format.extension()),
         format,
@@ -277,7 +318,10 @@ pub fn apply_style(
             batch_id: None,
         });
     }
-    let batch = app.batches.start(sid, &pids, from_original)?;
+    // Gallery and style editor test larger series before committing the rest.
+    let batch = app
+        .batches
+        .start_with_test(sid, &pids, from_original, pids.len() > 3)?;
     let batch_id = Some(batch.lock().unwrap().id.clone());
     Ok(StyleApplied { results, batch_id })
 }

@@ -3,10 +3,11 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, Cursor, Read, Seek};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use image::{metadata::Orientation, DynamicImage, ImageDecoder, ImageReader};
+use moxcms::{ColorProfile, Layout};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -16,9 +17,55 @@ use crate::store::{new_id, now, Root};
 /// Pillow's `MAX_IMAGE_PIXELS`; Python turns its warning into a rejection, so this is the limit.
 pub const MAX_PIXELS: u64 = 89_478_485;
 
+/// Keep EXIF out of working pixels, previews and files passed to external tools.
+/// Existing libraries without this sidecar are valid.
+const EXIF_FILE: &str = "v0.exif";
+
+pub struct ImportedImage {
+    pub image: DynamicImage,
+    pub exif: Option<Vec<u8>>,
+}
+
+impl ImportedImage {
+    pub fn save_exif(&self, photo_dir: &Path) -> Result<()> {
+        if let Some(exif) = &self.exif {
+            std::fs::write(photo_dir.join(EXIF_FILE), exif)?;
+        }
+        Ok(())
+    }
+}
+
+impl Root {
+    pub fn photo_exif(&self, pid: &str) -> Result<Option<Vec<u8>>> {
+        let path = self.photo_dir(pid)?.join(EXIF_FILE);
+        match std::fs::symlink_metadata(&path) {
+            Ok(info) if info.is_file() => Ok(Some(std::fs::read(path)?)),
+            Ok(_) => Err(Error::BadInput("Invalid EXIF sidecar".into())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
+/// Public, device-independent profile for the editor's 8-bit RGB working space.
+pub fn srgb_profile() -> Result<Vec<u8>> {
+    // Encode once so the profile creation timestamp stays stable across a batch.
+    static ICC: LazyLock<std::result::Result<Vec<u8>, String>> =
+        LazyLock::new(|| ColorProfile::new_srgb().encode().map_err(|e| e.to_string()));
+    ICC.clone().map_err(Error::Image)
+}
+
 /// Decode an image with EXIF orientation applied, refusing anything over `max_pixels`.
-/// `Ok(None)` means "not a usable image" (the upload is reported as invalid).
 pub fn decode_oriented<R: BufRead + Seek>(reader: R, max_pixels: u64) -> Option<DynamicImage> {
+    decode(reader, max_pixels).map(|decoded| decoded.image)
+}
+
+/// Normalize the working copy once. HEIC is decoded by ColorSync on macOS.
+pub fn decode_for_import(bytes: &[u8], max_pixels: u64) -> Option<ImportedImage> {
+    decode(Cursor::new(bytes), max_pixels).or_else(|| decode_heic(bytes, max_pixels))
+}
+
+fn decode<R: BufRead + Seek>(reader: R, max_pixels: u64) -> Option<ImportedImage> {
     let mut decoder = ImageReader::new(reader)
         .with_guessed_format()
         .ok()?
@@ -28,10 +75,48 @@ pub fn decode_oriented<R: BufRead + Seek>(reader: R, max_pixels: u64) -> Option<
     if u64::from(w) * u64::from(h) > max_pixels {
         return None;
     }
-    let orientation = decoder.orientation().ok()?;
-    let mut im = DynamicImage::from_decoder(decoder).ok()?;
-    im.apply_orientation(orientation);
-    Some(im)
+    let mut exif = decoder
+        .exif_metadata()
+        .ok()?
+        .filter(|data| !data.is_empty());
+    // WebP writers sometimes include the JPEG APP1 prefix. All encoders here
+    // expect the TIFF block alone.
+    if let Some(data) = &mut exif {
+        if data.starts_with(b"Exif\0\0") {
+            data.drain(..6);
+        }
+    }
+    let orientation = match exif
+        .as_deref_mut()
+        .and_then(Orientation::remove_from_exif_chunk)
+    {
+        Some(orientation) => orientation,
+        None => decoder.orientation().ok()?,
+    };
+    let icc = decoder.icc_profile().ok()?;
+    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    image.apply_orientation(orientation);
+    let mut image = if image.color().has_alpha() {
+        DynamicImage::ImageRgba8(image.into_rgba8())
+    } else {
+        DynamicImage::ImageRgb8(image.into_rgb8())
+    };
+    if let Some(icc) = icc {
+        // Never just retag P3 pixels as sRGB. Reject an unreadable or
+        // unsupported embedded profile instead of silently shifting colours.
+        let profile = ColorProfile::new_from_slice(&icc).ok()?;
+        let (layout, pixels): (_, &mut [u8]) = match &mut image {
+            DynamicImage::ImageRgb8(rgb) => (Layout::Rgb, rgb),
+            DynamicImage::ImageRgba8(rgba) => (Layout::Rgba, rgba),
+            _ => unreachable!(),
+        };
+        profile
+            .create_in_place_transform_8bit(layout, &ColorProfile::new_srgb(), Default::default())
+            .ok()?
+            .transform(pixels)
+            .ok()?;
+    }
+    Some(ImportedImage { image, exif })
 }
 
 /// Like Pillow `verify()`: the file has a known format and a readable header.
@@ -79,16 +164,11 @@ impl Root {
         filename: Option<&str>,
         max_pixels: u64,
     ) -> Result<Option<String>> {
-        let Some(im) = decode_oriented(Cursor::new(bytes), max_pixels)
-            .or_else(|| decode_heic(bytes, max_pixels))
-        else {
+        let Some(imported) = decode_for_import(bytes, max_pixels) else {
             return Ok(None);
         };
-        let im = if im.color().has_alpha() {
-            DynamicImage::ImageRgba8(im.into_rgba8())
-        } else {
-            DynamicImage::ImageRgb8(im.into_rgb8())
-        };
+        imported.save_exif(dir)?;
+        let im = imported.image;
         let lower = filename.unwrap_or_default().to_lowercase();
         let jpeg = !im.color().has_alpha() && (lower.ends_with(".jpg") || lower.ends_with(".jpeg"));
         let name = if jpeg { "v0.jpg" } else { "v0.png" };
@@ -145,7 +225,7 @@ impl Root {
 /// macOS supplies its own HEIF decoder. Conversion uses private temporary files;
 /// the caller's original is never modified. Check dimensions before decoding.
 #[cfg(target_os = "macos")]
-fn decode_heic(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
+fn decode_heic(bytes: &[u8], max_pixels: u64) -> Option<ImportedImage> {
     if bytes.get(4..8)? != b"ftyp"
         || !bytes
             .get(8..32)
@@ -180,7 +260,15 @@ fn decode_heic(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
         return None;
     }
     let conversion = std::process::Command::new("/usr/bin/sips")
-        .args(["-s", "format", "png"])
+        // Match the source profile (including HEIC colour properties) while
+        // ColorSync still has the original, even if PNG omits the ICC chunk.
+        .args([
+            "--matchTo",
+            "/System/Library/ColorSync/Profiles/sRGB Profile.icc",
+            "-s",
+            "format",
+            "png",
+        ])
         .arg(&input)
         .arg("--out")
         .arg(&output)
@@ -189,14 +277,22 @@ fn decode_heic(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
     if !conversion.status.success() {
         return None;
     }
-    decode_oriented(
+    let mut imported = decode(
         std::io::BufReader::new(std::fs::File::open(output).ok()?),
         max_pixels,
-    )
+    )?;
+    // PNG conversion can omit camera/GPS fields. Read the original HEIF
+    // item directly. The output pixels are already oriented by macOS.
+    if let Ok(original) = exif::Reader::new().read_from_container(&mut Cursor::new(bytes)) {
+        let mut data = original.buf().to_vec();
+        let _ = Orientation::remove_from_exif_chunk(&mut data);
+        imported.exif = Some(data);
+    }
+    Some(imported)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn decode_heic(_: &[u8], _: u64) -> Option<DynamicImage> {
+fn decode_heic(_: &[u8], _: u64) -> Option<ImportedImage> {
     None
 }
 
@@ -396,6 +492,13 @@ mod tests {
             .unwrap();
         assert_eq!(root.load_meta(&pid).unwrap().size, (24, 40));
         assert_eq!(std::fs::read(&heic).unwrap(), oriented);
+        // Some sips versions move orientation into HEIF properties and
+        // omit the EXIF item. Compare against what the encoder actually wrote.
+        if let Ok(source) = exif::Reader::new().read_from_container(&mut Cursor::new(&oriented)) {
+            let mut expected = source.buf().to_vec();
+            let _ = Orientation::remove_from_exif_chunk(&mut expected);
+            assert_eq!(root.photo_exif(&pid).unwrap(), Some(expected));
+        }
         assert!(decode_heic(b"broken", MAX_PIXELS).is_none());
     }
 
@@ -410,7 +513,45 @@ mod tests {
         let meta = root.load_meta(&pid).unwrap();
         assert_eq!(meta.size, (10, 20));
         assert_eq!(meta.versions[0].file, "v0.jpg");
-        assert!(is_valid_image(&root.data().join(&pid).join("v0.jpg")));
+        let path = root.data().join(&pid).join("v0.jpg");
+        assert!(is_valid_image(&path));
+        let sidecar = root.photo_exif(&pid).unwrap().unwrap();
+        assert_eq!(
+            Orientation::from_exif_chunk(&sidecar),
+            Some(Orientation::NoTransforms)
+        );
+        let mut decoder = ImageReader::open(path).unwrap().into_decoder().unwrap();
+        assert!(decoder.exif_metadata().unwrap().is_none());
+    }
+
+    #[test]
+    fn p3_pixels_are_converted_and_srgb_pixels_and_alpha_are_preserved() {
+        use image::{codecs::png::PngEncoder, ImageEncoder};
+        let encode = |profile| {
+            let mut buf = Vec::new();
+            let mut encoder = PngEncoder::new(&mut buf);
+            encoder.set_icc_profile(profile).unwrap();
+            encoder
+                .write_image(&[180, 90, 60, 127], 1, 1, image::ExtendedColorType::Rgba8)
+                .unwrap();
+            buf
+        };
+        let srgb = encode(srgb_profile().unwrap());
+        let decoded = decode_for_import(&srgb, 1).unwrap();
+        assert_eq!(decoded.image.as_bytes(), [180, 90, 60, 127]);
+        assert!(decoded.exif.is_none());
+
+        // P3 red has a wider gamut. Merely retagging this pixel would leave
+        // all three values unchanged. The expected sRGB values follow the
+        // Display P3 to sRGB matrix in linear light and the standard sRGB TRC.
+        let p3 = encode(ColorProfile::new_display_p3().encode().unwrap());
+        let decoded = decode_for_import(&p3, 1).unwrap();
+        let actual = decoded.image.as_bytes();
+        for (c, expected) in actual.iter().zip([193, 83, 51]) {
+            assert!(c.abs_diff(expected) <= 2, "{actual:?}");
+        }
+        assert_eq!(actual[3], 127);
+        assert!(decode_for_import(&encode(vec![0; 128]), 1).is_none());
     }
 
     #[test]

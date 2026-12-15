@@ -85,18 +85,28 @@ pub fn run(app: &App, out: &Out, cmd: ToolsCmd) -> Result<()> {
 }
 
 pub fn export(app: &App, out: &Out, args: ExportArgs) -> Result<()> {
-    // An output path must never clobber a source version or an unrelated file.
-    let (_, version, im) = tools::open_version(&app.root, &args.id, args.version)?;
+    use ekphrasis::service::{export_photo, ExportOptions};
     let format = match args.format {
         Format::Jpeg => export::Format::Jpeg,
         Format::Webp => export::Format::Webp,
         Format::Png => export::Format::Png,
     };
-    let bytes = export::encode(&im, format, args.quality, args.max_side)?;
-    let path = write_new(&args.output, &bytes)?;
+    let exported = export_photo(
+        app,
+        &args.id,
+        args.version,
+        ExportOptions {
+            format,
+            quality: args.quality,
+            max_side: args.max_side,
+            strip_metadata: args.strip_metadata,
+        },
+    )?;
+    // An output path must never clobber a source version or an unrelated file.
+    let path = write_new(&args.output, &exported.bytes)?;
     out.print(
         || path.display().to_string(),
-        || json!({"path":path,"version":version.n,"mime":format.mime()}),
+        || json!({"path":path,"version":exported.version,"mime":format.mime()}),
     );
     Ok(())
 }

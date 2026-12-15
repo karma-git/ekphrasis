@@ -23,9 +23,14 @@ ekphrasis background PHOTO_ID --mode transparent
 ekphrasis background PHOTO_ID --mode color --color '#ffffff'
 ekphrasis background PHOTO_ID --mode blur --blur 50
 ekphrasis export PHOTO_ID --version 1 --format jpeg --quality 92 --max-side 2048 -o /absolute/path/export.jpg
+ekphrasis export PHOTO_ID --format webp --strip-metadata -o /absolute/path/share.webp
 ```
 
-Masks are full-size grayscale images matching the source dimensions. The `tools apply` command accepts a [recipe](recipes.md) with an `ops` array
+By default, export includes any imported EXIF, including GPS coordinates. Use
+`--strip-metadata` to remove EXIF. All formats retain the sRGB ICC profile.
+
+Erase masks are full-size grayscale images matching the source dimensions.
+The `tools apply` command accepts a [recipe](recipes.md) with an `ops` array
 or a [manual controls object](../crates/ek-imaging/src/ops.rs). Use
 `tools rerender PHOTO_ID --version 1` to replay the saved recipe from its parent.
 Add `--ops` with a replacement recipe to revise the grade.
