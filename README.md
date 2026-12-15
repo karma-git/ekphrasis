@@ -8,7 +8,9 @@ branching version history.
 previously called Photo Codex.
 
 **Status:** experimental. The Mac app targets Apple Silicon and macOS 13+.
-Build from source; the bundle is locally signed and is not Apple-notarized.
+[Download the DMG or CLI](https://github.com/karma-git/ekphrasis/releases)
+and [verify the checksum before opening](docs/installation.md#download-for-apple-silicon).
+The app is ad-hoc signed and has no Apple notarization.
 There is no web UI or built-in HTTP server.
 
 ## What it does
@@ -32,6 +34,16 @@ Local tools do not invoke Codex. Codex edits, style compilation, generative batc
 QA, and caption generation use your configured Codex account and its limits.
 Image-generation availability depends on your Codex installation and account.
 Ekphrasis does not require a separate API key configuration.
+
+## One recipe, three photos
+
+> Warm the highlights, keep the shadows blue and add a subtle film grain.
+
+The first row shows each original. The second shows the result of the same
+[example recipe](scripts/release/sample.json) on each image. The CLI
+`contact-sheet` command labels every frame with its photo ID and version.
+
+![Before and after the Dusk on film recipe](site/content/screens/series.jpg)
 
 ## Build and try it
 

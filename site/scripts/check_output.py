@@ -2,10 +2,14 @@
 """Ensure generated Markdown/HTML/search contain only the approved user pages."""
 import json
 from pathlib import Path
-from prepare_content import GUIDES, SITE
+from prepare_content import GUIDES, SITE, SCREENSHOTS
 
 expected = {'index', *GUIDES}
 output = SITE / 'public'
+for name in SCREENSHOTS:
+    source = SITE / 'content/screens' / name
+    if (output / 'screens' / name).read_bytes() != source.read_bytes():
+        raise SystemExit(f'Screenshot mismatch: {name}')
 index = json.loads((output / 'static/contentIndex.json').read_text())
 actual = set(index)
 if actual != expected:

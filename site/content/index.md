@@ -8,12 +8,23 @@ Ekphrasis is a photo editor with a native Mac app, a command-line interface, and
 MCP connection for AI assistants. Describe a change, refine it with local tools,
 and save the result as a style for your next photos.
 
+[Download for Apple Silicon](https://github.com/karma-git/ekphrasis/releases)
+and [[installation#download-for-apple-silicon|verify your download]].
+
 ## Start here
 
 1. [[installation|Install Ekphrasis]] and choose a folder for your photo library.
 2. [[user-guide|Import and edit a photo]], using words or local tools.
 3. [[user-guide#presets-styles-batches|Save a style and apply it to a series]].
 4. [[user-guide#export-and-instagram-drafts|Export your photos or an Instagram draft]].
+
+## See one recipe across three photos
+
+“Warm the highlights, keep the shadows blue and add a subtle film grain.”
+The first row shows the originals. The second shows the same
+[[recipes|style recipe]] rendered on each frame.
+
+![Three originals and their color-graded versions](screens/series.jpg)
 
 ## Guides
 
