@@ -132,7 +132,7 @@ impl Hud {
 fn straight_rgba(pixmap: Pixmap, opacity: u8) -> RgbaImage {
     let (width, height) = (pixmap.width(), pixmap.height());
     let mut bytes = pixmap.take();
-    for p in bytes.chunks_exact_mut(4) {
+    for p in bytes.as_chunks_mut::<4>().0 {
         let a = u16::from(p[3]);
         if a != 0 && a != 255 {
             for c in &mut p[..3] {
