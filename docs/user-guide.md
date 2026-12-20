@@ -53,7 +53,29 @@ name. The LUT should use a 3D grid of 2 to 256 samples per axis and a normalized
 
 ## Edit with words
 
-Select a photo/version, describe the change, and start the edit. By default Ekphrasis runs Codex
+Opening a photo fills the AI editor with **GTA VI Poster** by default. The
+three buttons above the prompt switch illustration styles. Each replaces the
+draft, which you can edit before sending. Opening a photo or picking a preset
+sends nothing.
+
+| Preset | What it asks the image model to draw |
+| --- | --- |
+| **GTA VI Poster** | A vertical 4:5 poster with a Vice City sunset and one logo at the bottom center. |
+| **Studio Ghibli** | A hand-drawn scene with warm light and a watercolor background, keeping the original setting and aspect ratio. |
+| **JJK · Shibuya** | A night scene inspired by the [SPECIALZ opening](https://www.youtube.com/watch?v=5yb2N3pnztU), with deep teal shadows, scarlet rim light and the original aspect ratio. |
+
+Select the photo version you want to use, then choose **Create poster** or
+**Illustrate**. With the prompt focused, Ctrl+Enter on Linux or Command+Enter
+on macOS also confirms. All three presets use the **Image generation and fill**
+provider shown in the editor. If it is unavailable, check **Settings → AI
+providers**. The result becomes a new version. Check the composition and any
+lettering before exporting, as they can vary.
+
+Choose **Custom prompt** to clear the field for a regular edit. To change the
+default for future photos, select a preset or **Custom prompt** in
+**Settings → Editor → When opening a photo**.
+
+For regular edits, describe the change and start the edit. By default Ekphrasis runs Codex
 as a subprocess and displays its event log. Codex can generate an image or write a
 recipe that the Rust renderer executes for precise adjustments. A completed result
 becomes a new version. Keep the app open until the job finishes.
@@ -61,6 +83,31 @@ becomes a new version. Keep the app open until the job finishes.
 Choose [AI providers](cli.md#ai-providers) for vision and image editing in
 Settings. The chosen services receive prompts and images. See
 [privacy and data](privacy.md) before editing sensitive images.
+
+## PS5 controller prompts
+
+Open a photo or illustration and choose **PS5**. Three white prompts appear
+with their buttons on the right. Both the prompts and the character switch
+work locally, even with all AI providers switched off.
+
+- Edit a label or clear it to keep just the icon. Click the icon beside a
+  label and choose from 21 controls. Use **+ Row**, **↑** and **×** to add,
+  reorder and remove prompts.
+- Click the shield in any row to add or remove a red alarm icon. **Buttons
+  on left** moves the controls to the other side. Under **Car**, choose
+  **EN** or **RU** to replace the rows with two prompts, **Slim Jim** (△)
+  and **Smash Window** (□). Only the second row has an alarm.
+- Choose **+ R1 Jason & Lucia** to add the character switch. Click a portrait
+  to highlight it, or click **R1** to toggle the selection. Use the **×**
+  beside a layer to hide it. **+** brings it back.
+- Drag either layer on the photo. Click a layer to adjust its **Size**,
+  **Opacity** or position independently. Click empty space to place the
+  selected layer there.
+- **Apply** creates a new full-resolution version. Reopen that version in
+  **PS5** to edit the prompts over the clean parent photo.
+- **Export** saves the photo with all visible layers, even before applying
+  them. **Transparent PNG** saves the selected layer on its own. When both
+  are visible this button reads **Prompts PNG** or **Characters PNG**.
 
 ## Local tools
 
@@ -87,8 +134,12 @@ be downloaded once.
 
 ## Presets, styles, batches
 
-`presets.yaml` in the library maps button labels to prompt text. Restart after editing
-it. Presets insert text into photo-edit and new-style forms.
+`presets.yaml` in the library maps button labels to prompt text. Reopen the photo
+or the Styles screen after editing it. The desktop app shows the three built-in
+illustration presets in older libraries without rewriting that file. To customize
+their prompts, use the keys `Постер GTA VI`, `Студия Ghibli` and `JJK · Сибуя`
+in either interface language. Presets insert text into photo-edit and new-style
+forms.
 
 Save a photo's current branch as a style, or create one from written steps. A style
 keeps a brief and, when available, reference before/after images. Codex can choose a local recipe or a generative workflow. Direct vision providers

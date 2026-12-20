@@ -37,6 +37,42 @@ pub fn apply(
     apply_generated(root, locks, pid, base, |_| ops.clone()).map(|(meta, _)| meta)
 }
 
+/// Store the editable overlay with its rendered version. A subsequent edit can
+/// start again at the clean parent instead of drawing over baked-in lettering.
+pub fn apply_hud(
+    root: &Root,
+    locks: &std::sync::Arc<PhotoLocks>,
+    pid: &str,
+    base: u32,
+    hud: &crate::hud::Hud,
+) -> Result<PhotoMeta> {
+    let _guard = locks.try_lock(root, pid)?;
+    let started = Instant::now();
+    let (meta, source, image) = open_version(root, pid, Some(base))?;
+    let rendered = hud.apply(image)?;
+    let mut prompt = String::from("PS5");
+    if hud.layout.visible(crate::hud::Layer::Menu) {
+        for row in &hud.rows {
+            if !row.label.trim().is_empty() {
+                prompt.push_str(" · ");
+                prompt.push_str(row.label.trim());
+            }
+        }
+    }
+    if hud.layout.visible(crate::hud::Layer::Switch) {
+        prompt.push_str(" · R1 · Jason / Lucia");
+    }
+    let version = NewVersion {
+        n: next_version_n(&meta),
+        parent: source.n,
+        prompt,
+        ..NewVersion::default()
+    }
+    .with("mode", "ps5")
+    .with("ps5_overlay", serde_json::to_value(hud)?);
+    save_render(root, pid, started, &rendered, version)
+}
+
 pub fn apply_generated(
     root: &Root,
     locks: &std::sync::Arc<PhotoLocks>,

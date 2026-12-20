@@ -4,9 +4,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::providers::{Config, ProviderRunner};
+use ek_codex::runner::Role;
 use ek_core::jobs::JobRegistry;
 use ek_core::locks::PhotoLocks;
 use ek_core::store::Root;
+
+/// Ordinary prompts follow the edit setting. Generative presets use the image provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditMode {
+    Prompt,
+    Generate,
+}
+
+impl EditMode {
+    pub fn role(self) -> Role {
+        match self {
+            Self::Prompt => Role::Edit,
+            Self::Generate => Role::Image,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct App {
@@ -26,7 +43,17 @@ impl App {
         prompt: &str,
         base: Option<u32>,
     ) -> ek_core::Result<ek_core::jobs::JobRef> {
-        use ek_codex::runner::{edit_prompt, Log, Request, Role, Task};
+        self.start_edit_with_mode(pid, prompt, base, EditMode::Prompt)
+    }
+
+    pub fn start_edit_with_mode(
+        &self,
+        pid: &str,
+        prompt: &str,
+        base: Option<u32>,
+        mode: EditMode,
+    ) -> ek_core::Result<ek_core::jobs::JobRef> {
+        use ek_codex::runner::{edit_prompt, generate_prompt, Log, Request, Task};
         use ek_core::{store::branch_history, Error};
         use tokio_util::sync::CancellationToken;
         if prompt.trim().is_empty() {
@@ -35,7 +62,7 @@ impl App {
         if self.jobs.photo_busy(pid) {
             return Err(Error::Busy);
         }
-        self.runner.validate(Role::Edit)?;
+        self.runner.validate(mode.role())?;
         let root = self.root.clone();
         let runner = Arc::clone(&self.runner);
         let text = prompt.trim().to_owned();
@@ -49,15 +76,23 @@ impl App {
                 let history = branch_history(meta, base.n)?;
                 let input = root.version_input(&meta.id, &base.file)?;
                 let scratch = crate::service::recipe_timestamp(&dir);
-                let request = Request::new(
-                    &dir,
-                    edit_prompt(input.file(), out, &text, &history, renderer().as_deref()),
-                    vec![input.path().to_owned()],
-                )
-                .task(Task::Edit {
-                    instruction: text.clone(),
-                    output: out.into(),
-                });
+                let (prompt, task) = match mode {
+                    EditMode::Prompt => (
+                        edit_prompt(input.file(), out, &text, &history, renderer().as_deref()),
+                        Task::Edit {
+                            instruction: text,
+                            output: out.into(),
+                        },
+                    ),
+                    EditMode::Generate => (
+                        generate_prompt(input.file(), out, &text, &history),
+                        Task::Generate {
+                            instruction: text,
+                            output: out.into(),
+                        },
+                    ),
+                };
+                let request = Request::new(&dir, prompt, vec![input.path().to_owned()]).task(task);
                 let sink = ctx.clone();
                 let log: Log = Arc::new(move |line| sink.log(line));
                 let cancel = CancellationToken::new();
@@ -81,7 +116,7 @@ impl App {
                     result
                 })?;
                 let extra = crate::service::edit_metadata(&dir, out, scratch, run.recipe.as_ref());
-                runner.finish(Role::Edit, &run, &dir, out, Some(&log))?;
+                runner.finish(mode.role(), &run, &dir, out, Some(&log))?;
                 Ok((
                     if run.last_message.is_empty() {
                         "Done".into()

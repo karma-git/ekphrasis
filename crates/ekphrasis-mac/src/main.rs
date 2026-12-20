@@ -25,6 +25,7 @@ mod native_preview {
         None
     }
 }
+mod presets;
 mod screens;
 mod settings;
 mod shots;

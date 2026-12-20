@@ -42,6 +42,7 @@ impl ek_masks::runtime::Segmenter for FakeSegmenter {
 /// `fail` makes them fail; cancellation is honoured.
 #[derive(Default)]
 pub struct FakeCodex {
+    pub last_request: Mutex<Option<Request>>,
     pub delay: Mutex<Duration>,
     pub fail: Mutex<bool>,
     pub runs: AtomicUsize,
@@ -57,6 +58,7 @@ impl CodexRunner for FakeCodex {
         log: Option<Log>,
     ) -> RunFuture<'a> {
         Box::pin(async move {
+            *self.last_request.lock().unwrap() = Some(req.clone());
             self.runs.fetch_add(1, Ordering::SeqCst);
             let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
             self.max_active.fetch_max(now, Ordering::SeqCst);

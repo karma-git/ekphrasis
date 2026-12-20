@@ -1267,12 +1267,14 @@ dependencies = [
 name = "ek-imaging"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "ek-core",
  "font8x8",
  "image",
  "serde",
  "serde_json",
  "tempfile",
+ "tiny-skia",
  "webp",
 ]
 

@@ -7,6 +7,7 @@ dest="$3"
 
 # Include the resolved Rust graph, native WebP copyright/patent notices and ORT notices.
 cp LICENSE THIRD_PARTY_NOTICES.md docs/installation.md "$dest/"
+cp crates/ek-imaging/assets/fonts/Apache-2.0.txt "$dest/OPEN-SANS-LICENSE.txt"
 fetch() {
   curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 "$1" -o "$2"
   printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -

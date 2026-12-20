@@ -8,6 +8,7 @@ use iced::{Alignment, Element, Length, Task};
 
 use crate::app::Message;
 use crate::ctx::{blocking, Ctx, Res};
+use crate::presets::Preset;
 use crate::screens::gallery::muted;
 use crate::theme;
 
@@ -16,6 +17,7 @@ pub enum Msg {
     Checks(Res<Vec<Check>>),
     Recheck,
     ChangeRoot,
+    DefaultPreset(Preset),
     Vision(Provider),
     Image(Provider),
     ImageEdits(bool),
@@ -54,7 +56,7 @@ impl SettingsScreen {
         )
     }
 
-    pub fn view<'a>(&'a self, ctx: &'a Ctx) -> Element<'a, Message> {
+    pub fn view<'a>(&'a self, ctx: &'a Ctx, default_preset: Preset) -> Element<'a, Message> {
         let wrap = Message::Settings;
         let folder = card(column![
             text(crate::i18n::tr("Папка Ekphrasis"))
@@ -146,6 +148,33 @@ impl SettingsScreen {
                     .size(crate::theme::TITLE)
                     .font(crate::theme::STRONG),
                 folder,
+                card(column![
+                    text(crate::i18n::choose("Редактор", "Editor"))
+                        .size(theme::HEADING)
+                        .font(theme::STRONG),
+                    row![
+                        text(crate::i18n::choose(
+                            "При открытии фото",
+                            "When opening a photo"
+                        ))
+                        .width(260),
+                        pick_list(
+                            Preset::OPTIONS,
+                            Some(default_preset),
+                            |p| Message::Settings(Msg::DefaultPreset(p))
+                        )
+                        .style(theme::pick)
+                        .menu_style(theme::menu)
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                    text(crate::i18n::choose(
+                        "Пресет заполняет поле запроса. Генерация начинается после подтверждения.",
+                        "The preset fills the prompt. Generation starts when you confirm."
+                    ))
+                    .size(theme::SMALL)
+                    .style(muted),
+                ]),
                 card(choices),
                 card(env)
             ]

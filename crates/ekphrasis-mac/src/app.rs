@@ -332,7 +332,7 @@ impl State {
                 (Screen::Gallery(s), t)
             }
             Route::Photo(pid) => {
-                let (s, t) = PhotoScreen::new(&ctx, pid);
+                let (s, t) = PhotoScreen::new(&ctx, pid, self.settings.default_preset);
                 (Screen::Photo(Box::new(s)), t)
             }
             Route::Styles => {
@@ -745,6 +745,11 @@ impl State {
                 }
                 settings_screen::run_checks(&ctx)
             }
+            S::DefaultPreset(preset) => {
+                self.settings.default_preset = preset;
+                self.save_settings();
+                Task::none()
+            }
             S::Vision(provider) => {
                 s.providers.vision = provider;
                 Task::none()
@@ -855,7 +860,7 @@ impl State {
             (Screen::Styles(s), Some(ctx)) => s.view(ctx),
             (Screen::Style(s), Some(ctx)) => s.view(ctx),
             (Screen::Batch(b), Some(ctx)) => b.view(ctx),
-            (Screen::Settings(s), Some(ctx)) => s.view(ctx),
+            (Screen::Settings(s), Some(ctx)) => s.view(ctx, self.settings.default_preset),
         };
         let mut page = column![self.top_bar()];
         for b in &self.banners {
@@ -1090,6 +1095,7 @@ fn choice_dialog<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presets::Preset;
     use crate::testing::{fake_ctx_with_codex, PID};
 
     fn state_with(ctx: Ctx) -> State {
@@ -1153,6 +1159,262 @@ mod tests {
         messages
     }
 
+    // Drain both the initial picture load and any coalesced overlay updates.
+    async fn finish_hud(photo: &mut PhotoScreen, ctx: &Ctx, task: Task<Message>) {
+        let mut pending = vec![task];
+        while let Some(task) = pending.pop() {
+            for message in outputs(task).await {
+                if let Message::Photo(m @ photo::Msg::Hud(_)) = message {
+                    pending.push(photo.update(ctx, m));
+                } else {
+                    assert!(!matches!(message, Message::Banner(..)), "{message:?}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hud_is_offline_and_reopens_from_the_clean_parent() {
+        use ek_imaging::hud::{Button, Hud};
+        use ekphrasis::providers::Provider;
+        use photo::hud::Msg as H;
+        let (_root, mut ctx, codex) = fake_ctx_with_codex();
+        ctx.app.providers.vision = Provider::Off;
+        ctx.app.providers.image = Provider::Off;
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let before = ctx.app.root.load_meta(PID).unwrap();
+        let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(before.clone())));
+        let _ = photo.update(&ctx, photo::Msg::Show(2));
+        let open = photo.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut photo, &ctx, open).await;
+        let redraw = photo.update(&ctx, photo::Msg::Hud(H::Label(0, "Открыть".into())));
+        for edit in [
+            H::Add,
+            H::Up(3),
+            H::Remove(2),
+            H::Select(0),
+            H::Choose(Button::R2),
+            H::Scale(145),
+            H::Opacity(80),
+            H::Move([0.25, 0.75]),
+        ] {
+            let _ = photo.update(&ctx, photo::Msg::Hud(edit));
+        }
+        finish_hud(&mut photo, &ctx, redraw).await;
+        assert_eq!(ctx.app.root.load_meta(PID).unwrap(), before);
+        let save = photo.update(&ctx, photo::Msg::Hud(H::Apply));
+        assert!(photo.busy(&ctx));
+        let duplicate = photo.update(&ctx, photo::Msg::Hud(H::Apply));
+        assert!(outputs(duplicate).await.is_empty());
+        finish_hud(&mut photo, &ctx, save).await;
+        assert_eq!(photo.shown, 4);
+        let saved = ctx.app.root.load_meta(PID).unwrap();
+        assert_eq!(&saved.versions[..4], before.versions.as_slice());
+        let v = &saved.versions[4];
+        assert_eq!(v.parent, Some(2));
+        let spec: Hud = serde_json::from_value(v.extra["ps5_overlay"].clone()).unwrap();
+        assert_eq!(spec.position, [0.25, 0.75]);
+        assert_eq!(spec.rows.len(), 3);
+        assert_eq!(spec.rows[0].label, "Открыть");
+        assert_eq!(spec.rows[0].button, Button::R2);
+
+        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let _ = next.update(&ctx, photo::Msg::Loaded(Ok(saved)));
+        let open = next.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut next, &ctx, open).await;
+        let _ = next.update(&ctx, photo::Msg::Hud(H::Move([0., 0.])));
+        let apply = next.update(&ctx, photo::Msg::Hud(H::Apply));
+        finish_hud(&mut next, &ctx, apply).await;
+        let latest = ctx.app.root.load_meta(PID).unwrap();
+        let v = &latest.versions[5];
+        assert_eq!(v.parent, Some(2));
+        let mut expected = spec;
+        expected.position = [0., 0.];
+        let clean = ctx
+            .app
+            .root
+            .version_image(PID, &latest.versions[2].file)
+            .unwrap();
+        let result = ctx.app.root.version_image(PID, &v.file).unwrap();
+        assert_eq!(result, expected.apply(clean).unwrap());
+        assert_eq!(codex.runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hud_keeps_car_and_switch_separate_when_saving_and_reopening() {
+        use ek_imaging::hud::{Character, Hud, Layer, Layout};
+        use photo::hud::Msg as H;
+        let (_root, ctx, codex) = fake_ctx_with_codex();
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let original = ctx.app.root.load_meta(PID).unwrap();
+        let base = original.current;
+        let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(original)));
+        let open = photo.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut photo, &ctx, open).await;
+        let first = photo.update(&ctx, photo::Msg::Hud(H::CarMenu { russian: false }));
+        for edit in [
+            H::Alarm(0),
+            H::Alarm(0),
+            H::Move([0.3, 0.6]),
+            H::Scale(85),
+            H::Focus(Layer::Switch),
+            H::Character(Character::Lucia),
+            H::Move([0.92, 0.93]),
+            H::Scale(110),
+            H::Opacity(90),
+        ] {
+            let _ = photo.update(&ctx, photo::Msg::Hud(edit));
+        }
+        finish_hud(&mut photo, &ctx, first).await;
+        let save = photo.update(&ctx, photo::Msg::Hud(H::Apply));
+        finish_hud(&mut photo, &ctx, save).await;
+        let meta = ctx.app.root.load_meta(PID).unwrap();
+        let saved = meta.versions.last().unwrap();
+        let mut spec: Hud = serde_json::from_value(saved.extra["ps5_overlay"].clone()).unwrap();
+        assert_eq!(spec.layout, Layout::Both);
+        assert!(spec.buttons_left && !spec.rows[0].alarm && spec.rows[1].alarm);
+        assert_eq!(spec.rows[0].label, "Slim Jim");
+        assert_eq!(
+            (spec.position, spec.scale, spec.opacity),
+            ([0.3, 0.6], 85, 100)
+        );
+        assert_eq!(spec.switcher.active, Character::Lucia);
+        assert_eq!(spec.switcher.position, [0.92, 0.93]);
+        assert_eq!((spec.switcher.scale, spec.switcher.opacity), (110, 90));
+
+        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let _ = next.update(&ctx, photo::Msg::Loaded(Ok(meta)));
+        let open = next.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut next, &ctx, open).await;
+        for edit in [
+            H::Hide(Layer::Menu),
+            H::Character(Character::Jason),
+            H::Apply,
+        ] {
+            let task = next.update(&ctx, photo::Msg::Hud(edit));
+            finish_hud(&mut next, &ctx, task).await;
+        }
+        let latest = ctx.app.root.load_meta(PID).unwrap();
+        let last = latest.versions.last().unwrap();
+        spec.layout = Layout::Switch;
+        spec.switcher.active = Character::Jason;
+        assert_eq!(last.parent, Some(base));
+        assert_eq!(
+            last.extra["ps5_overlay"],
+            serde_json::to_value(&spec).unwrap()
+        );
+        assert!(!last.prompt.as_deref().unwrap().contains("Slim Jim"));
+        let clean = ctx
+            .app
+            .root
+            .version_image(PID, &latest.versions[base as usize].file)
+            .unwrap();
+        let result = ctx.app.root.version_image(PID, &last.file).unwrap();
+        assert!(result == spec.apply(clean).unwrap());
+        assert_eq!(codex.runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn each_illustration_waits_for_confirmation_and_uses_the_shown_version() {
+        for (preset, marker) in [
+            (Preset::GtaVi, "GTA VI"),
+            (Preset::Ghibli, "Studio Ghibli"),
+            (Preset::Shibuya, "SPECIALZ"),
+        ] {
+            check_illustration(preset, marker).await;
+        }
+    }
+
+    async fn check_illustration(preset: Preset, marker: &str) {
+        use ek_codex::runner::Task as AiTask;
+        use ekphrasis::providers::Provider;
+        use std::sync::atomic::Ordering;
+
+        let (_root, mut ctx, codex) = fake_ctx_with_codex();
+        ctx.app.providers.vision = Provider::Off;
+        assert!(!ctx.capabilities().supports_edits);
+        let (mut photo, open) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        for message in outputs(open).await {
+            if let Message::Photo(m) = message {
+                let _ = photo.update(&ctx, m);
+            }
+        }
+        assert_eq!(photo.shown, 3);
+        let _ = photo.update(&ctx, photo::Msg::Show(2));
+        assert!(photo.prompt.text().contains("GTA VI"));
+        if preset != Preset::GtaVi {
+            let switch = photo.update(&ctx, photo::Msg::Preset(preset));
+            assert!(outputs(switch).await.is_empty());
+            assert!(!photo.prompt.text().contains("GTA VI"));
+        }
+        let draft = photo.prompt.text();
+        assert!(draft.contains(marker));
+        assert!(ctx.app.jobs.get(PID).is_none());
+        assert_eq!(codex.runs.load(Ordering::SeqCst), 0);
+
+        let send = photo.update(&ctx, photo::Msg::Send);
+        assert!(outputs(photo.update(&ctx, photo::Msg::Send))
+            .await
+            .is_empty());
+        let [Message::Photo(photo::Msg::Started(pid, Ok(job)))] = &outputs(send).await[..] else {
+            panic!("expected exactly one started job");
+        };
+        assert_eq!(pid, PID);
+        // Make the job finish before the UI receives Started.
+        let result = ek_core::jobs::wait(job, Duration::from_secs(5));
+        assert_eq!(result.status, ek_core::jobs::JobStatus::Done);
+        let _ = photo.update(&ctx, photo::Msg::Started(pid.clone(), Ok(job.clone())));
+        assert_eq!(photo.shown, 4);
+        assert!(photo.prompt.is_empty());
+        assert!(!photo.busy(&ctx));
+        assert_eq!(codex.runs.load(Ordering::SeqCst), 1);
+        let req = codex.last_request.lock().unwrap().take().unwrap();
+        assert!(
+            matches!(req.task, Some(AiTask::Generate { instruction, .. }) if instruction == draft)
+        );
+        assert!(req.prompt.contains("built-in image generation"));
+        assert!(!req.prompt.contains("style-render"));
+        assert!(req.prompt.contains("убери людей"));
+        assert!(!req.prompt.contains("добавь зерно"));
+        let meta = ctx.app.root.load_meta(PID).unwrap();
+        assert_eq!(meta.versions[4].parent, Some(2));
+        assert_eq!(meta.versions[4].prompt.as_deref(), Some(draft.as_str()));
+    }
+
+    #[tokio::test]
+    async fn disabled_image_provider_never_routes_illustrations_to_vision() {
+        let (_root, mut ctx, _) = fake_ctx_with_codex();
+        ctx.app.providers.image = ekphrasis::providers::Provider::Off;
+        assert!(ctx.capabilities().supports_edits);
+        for preset in Preset::ART {
+            let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), preset);
+            let draft = photo.prompt.text();
+            let messages = outputs(photo.update(&ctx, photo::Msg::Send)).await;
+            assert!(matches!(messages.as_slice(), [Message::Banner(..)]));
+            assert_eq!(photo.prompt.text(), draft);
+            assert!(ctx.app.jobs.get(PID).is_none());
+        }
+    }
+
+    #[test]
+    fn saving_the_default_preset_controls_the_next_photo_including_blank() {
+        let (_root, ctx, _) = fake_ctx_with_codex();
+        let prompts = crate::presets::Presets::load(&ctx.app.root);
+        let mut state = state_with(ctx);
+        for preset in Preset::OPTIONS {
+            let _ = state.navigate(Route::Settings);
+            let _ = state.update(Message::Settings(settings_screen::Msg::DefaultPreset(
+                preset,
+            )));
+            assert_eq!(Settings::load(&state.settings_dir).default_preset, preset);
+            let _ = state.navigate(Route::Photo(PID.into()));
+            let Screen::Photo(photo) = &state.screen else {
+                panic!("expected photo")
+            };
+            assert_eq!(photo.prompt.text(), prompts.prompt(preset));
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn missing_codex_disables_actions() {
         const CHILD: &str = "EKPHRASIS_TEST_NO_CODEX";
@@ -1174,7 +1436,7 @@ mod tests {
         let (_root, mut ctx, _) = fake_ctx_with_codex();
         ctx.codex_ok = which::which("codex").is_ok();
         assert!(!ctx.codex_ok);
-        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into());
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::Custom);
         photo.prompt = iced::widget::text_editor::Content::with_text("сделай светлее");
         let (mut styles, _) = StylesScreen::new(&ctx);
         let (mut style, _) = StyleScreen::new(&ctx, crate::testing::SID.into());

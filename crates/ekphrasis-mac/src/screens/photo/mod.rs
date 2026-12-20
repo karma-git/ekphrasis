@@ -2,6 +2,7 @@
 
 pub mod erase;
 pub mod export;
+pub mod hud;
 pub mod tools;
 pub mod viewer;
 
@@ -10,6 +11,7 @@ use std::time::Duration;
 use ek_core::jobs::{Job, JobRef, JobStatus};
 use ek_core::meta::PhotoMeta;
 use ek_core::store::{current_version, version};
+use ekphrasis::app::EditMode;
 use iced::keyboard::{self, key, Modifiers};
 use iced::widget::{
     button, canvas, column, container, image, mouse_area, pick_list, row, scrollable, space, text,
@@ -20,6 +22,7 @@ use iced::{Alignment, ContentFit, Element, Length, Task};
 use crate::app::{Message, Route};
 use crate::cache::Picture;
 use crate::ctx::{blocking, Ctx, Res};
+use crate::presets::{Preset, Presets};
 use crate::screens::gallery::{kind_label, muted, StyleChoice};
 use crate::theme;
 
@@ -31,6 +34,7 @@ const LOG_LINES: usize = 200;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Codex,
+    Hud,
     Tools,
     Erase,
 }
@@ -54,9 +58,10 @@ pub enum Msg {
     ConfirmDelete(bool),
     Deleted(Res<()>),
     Prompt(text_editor::Action),
-    Preset(String),
+    Preset(Preset),
+    LibraryPrompt(String),
     Send,
-    Started(Res<JobRef>),
+    Started(String, Res<JobRef>),
     Stop,
     StyleName(String),
     SaveStyle,
@@ -66,6 +71,7 @@ pub enum Msg {
     StyleApplied(Res<Option<String>>),
     Styles(Res<Vec<StyleChoice>>),
     Export(export::Msg),
+    Hud(hud::Msg),
     Tools(tools::Msg),
     Erase(erase::Msg),
 }
@@ -84,7 +90,8 @@ pub struct PhotoScreen {
     preview_side: u32,
     pub tab: Tab,
     pub prompt: text_editor::Content,
-    presets: Vec<(String, String)>,
+    preset: Preset,
+    presets: Presets,
     /// The job this screen started or found running; kept even if the web consumes it.
     pub job: Option<JobRef>,
     pub snapshot: Option<Job>,
@@ -94,14 +101,17 @@ pub struct PhotoScreen {
     styles: Vec<StyleChoice>,
     style: Option<StyleChoice>,
     pub export: Option<export::Export>,
+    hud: hud::Editor,
     pub tools: tools::Tools,
     pub erase: erase::Erase,
 }
 
 impl PhotoScreen {
-    pub fn new(ctx: &Ctx, pid: String) -> (Self, Task<Message>) {
+    pub fn new(ctx: &Ctx, pid: String, preset: Preset) -> (Self, Task<Message>) {
         let job = ctx.app.jobs.get(&pid);
         let snapshot = job.as_ref().map(|j| j.lock().unwrap().clone());
+        let presets = Presets::load(&ctx.app.root);
+        let prompt = text_editor::Content::with_text(presets.prompt(preset));
         let s = Self {
             pid,
             meta: None,
@@ -115,8 +125,9 @@ impl PhotoScreen {
             full_requested: None,
             preview_side: PICTURE_SIDE,
             tab: Tab::Codex,
-            prompt: text_editor::Content::new(),
-            presets: ctx.app.root.presets(),
+            prompt,
+            preset,
+            presets,
             job,
             snapshot,
             pending_prompt: None,
@@ -125,6 +136,7 @@ impl PhotoScreen {
             styles: vec![],
             style: None,
             export: None,
+            hud: hud::Editor::default(),
             tools: tools::Tools::default(),
             erase: erase::Erase::default(),
         };
@@ -180,7 +192,19 @@ impl PhotoScreen {
     }
 
     pub fn busy(&self, ctx: &Ctx) -> bool {
-        ctx.app.jobs.photo_busy(&self.pid) || self.running()
+        self.prompt_locked() || self.hud.saving || ctx.app.jobs.photo_busy(&self.pid)
+    }
+
+    fn prompt_locked(&self) -> bool {
+        self.pending_prompt.is_some() || self.running()
+    }
+
+    fn can_edit(&self, ctx: &Ctx) -> bool {
+        let capabilities = ctx.capabilities();
+        match self.preset.mode() {
+            EditMode::Prompt => capabilities.supports_edits,
+            EditMode::Generate => capabilities.supports_image_gen,
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -203,35 +227,44 @@ impl PhotoScreen {
             self.job = ctx.app.jobs.get(&self.pid);
         }
         self.snapshot = self.job.as_ref().map(|j| j.lock().unwrap().clone());
-        let mut tasks = vec![self.load(ctx)];
         if was_running && !self.running() {
-            if let Some(job) = &self.snapshot {
-                match job.status {
-                    JobStatus::Done => {
-                        if let Some(n) = job.n {
-                            self.shown = n;
-                        }
-                        self.pending_prompt = None;
-                        self.tools.reset();
-                        self.erase.reset();
-                    }
-                    JobStatus::Error => {
-                        tasks.push(Task::done(Message::error(job.message.clone())));
-                        if let Some(p) = self.pending_prompt.take() {
-                            self.prompt = text_editor::Content::with_text(&p);
-                        }
-                    }
-                    JobStatus::Running => {}
-                }
-            }
+            return self.finish_job(ctx);
         }
-        Task::batch(tasks)
+        self.load(ctx)
+    }
+
+    fn finish_job(&mut self, ctx: &Ctx) -> Task<Message> {
+        if let Some(job) = &self.snapshot {
+            if job.status == JobStatus::Error {
+                let error = job.message.clone();
+                return Task::batch([self.load(ctx), self.edit_failed(error)]);
+            }
+            if let Some(n) = job.n {
+                self.shown = n;
+            }
+            if self.pending_prompt.take().is_some() {
+                self.preset = Preset::Custom;
+            }
+            self.tools.reset();
+            self.erase.reset();
+        }
+        self.load(ctx)
+    }
+
+    fn edit_failed(&mut self, error: String) -> Task<Message> {
+        if let Some(p) = self.pending_prompt.take() {
+            self.prompt = text_editor::Content::with_text(&p);
+        }
+        Task::done(Message::error(error))
     }
 
     pub fn update(&mut self, ctx: &Ctx, msg: Msg) -> Task<Message> {
         match msg {
             Msg::Loaded(Ok(meta)) if meta.id != self.pid => Task::none(),
-            Msg::Picture(ref pid, ..) | Msg::Full(ref pid, ..) | Msg::Original(ref pid, ..)
+            Msg::Picture(ref pid, ..)
+            | Msg::Full(ref pid, ..)
+            | Msg::Original(ref pid, ..)
+            | Msg::Started(ref pid, ..)
                 if pid != &self.pid =>
             {
                 Task::none()
@@ -274,6 +307,9 @@ impl PhotoScreen {
                 }
                 if first {
                     tasks.push(self.load_original(ctx));
+                }
+                if self.tab == Tab::Hud {
+                    tasks.push(self.open_hud(ctx));
                 }
                 Task::batch(tasks)
             }
@@ -337,6 +373,7 @@ impl PhotoScreen {
             Msg::Tab(tab) => {
                 self.tab = tab;
                 match tab {
+                    Tab::Hud => self.open_hud(ctx),
                     Tab::Tools => self.tools.open(ctx, &self.pid, self.shown),
                     Tab::Erase => self.erase.open(ctx, &self.pid, self.shown),
                     Tab::Codex => Task::none(),
@@ -372,40 +409,51 @@ impl PhotoScreen {
                 Err(e) => Task::done(Message::error(e)),
             },
             Msg::Prompt(action) => {
-                if let text_editor::Action::Edit(_) = &action {
-                    if self.running() {
-                        return Task::none();
-                    }
+                if !action.is_edit() {
+                    self.prompt.perform(action);
+                    return Task::none();
                 }
+                if self.prompt_locked() {
+                    return Task::none();
+                }
+                // Tuning a preset keeps image generation. Replacing the whole
+                // draft should behave like typing a fresh, ordinary edit.
+                let replaced = self.preset != Preset::Custom
+                    && self
+                        .prompt
+                        .selection()
+                        .is_some_and(|s| s == self.prompt.text());
                 self.prompt.perform(action);
+                if replaced || self.prompt.is_empty() {
+                    self.preset = Preset::Custom;
+                }
                 Task::none()
             }
-            Msg::Preset(text) => {
+            Msg::Preset(_) | Msg::LibraryPrompt(_) if self.prompt_locked() => Task::none(),
+            Msg::Preset(preset) => {
+                self.preset = preset;
+                self.prompt = text_editor::Content::with_text(self.presets.prompt(preset));
+                Task::none()
+            }
+            Msg::LibraryPrompt(text) => {
+                self.preset = Preset::Custom;
                 self.prompt = text_editor::Content::with_text(&text);
                 self.prompt
                     .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
                 Task::none()
             }
             Msg::Send => self.send(ctx),
-            Msg::Started(Ok(job)) => {
-                let snapshot = job.lock().unwrap().clone();
-                if snapshot.status == JobStatus::Error {
-                    if let Some(p) = self.pending_prompt.take() {
-                        self.prompt = text_editor::Content::with_text(&p);
-                    }
-                    return Task::done(Message::error(snapshot.message));
-                }
-                self.snapshot = Some(snapshot);
+            Msg::Started(_, Ok(job)) => {
+                self.snapshot = Some(job.lock().unwrap().clone());
                 self.job = Some(job);
                 self.tab = Tab::Codex;
+                // A fast provider may finish before the start message reaches the UI.
+                if !self.running() {
+                    return self.finish_job(ctx);
+                }
                 Task::none()
             }
-            Msg::Started(Err(e)) => {
-                if let Some(p) = self.pending_prompt.take() {
-                    self.prompt = text_editor::Content::with_text(&p);
-                }
-                Task::done(Message::error(e))
-            }
+            Msg::Started(_, Err(e)) => self.edit_failed(e),
             Msg::Stop => {
                 ctx.app.jobs.cancel(&self.pid);
                 Task::none()
@@ -460,6 +508,7 @@ impl PhotoScreen {
                 Err(e) => Task::done(Message::error(e)),
             },
             Msg::Export(m) => export::update(self, ctx, m),
+            Msg::Hud(m) => hud::update(self, ctx, m),
             Msg::Tools(m) => {
                 let next = self.next_n();
                 self.tools.update(ctx, &self.pid, self.shown, next, m)
@@ -476,6 +525,13 @@ impl PhotoScreen {
         }
     }
 
+    fn open_hud(&mut self, ctx: &Ctx) -> Task<Message> {
+        let Some(meta) = self.meta.as_ref() else {
+            return Task::none();
+        };
+        self.hud.open(ctx, meta, self.shown, self.picture.as_ref())
+    }
+
     fn show(&mut self, ctx: &Ctx, n: u32) -> Task<Message> {
         if self.meta.as_ref().is_none_or(|m| version(m, n).is_err()) {
             return Task::none();
@@ -488,6 +544,7 @@ impl PhotoScreen {
         self.erase.reset();
         let mut tasks = vec![self.load_picture(ctx, n)];
         match self.tab {
+            Tab::Hud => tasks.push(self.open_hud(ctx)),
             Tab::Tools => tasks.push(self.tools.open(ctx, &self.pid, n)),
             Tab::Erase => tasks.push(self.erase.open(ctx, &self.pid, n)),
             Tab::Codex => {}
@@ -512,20 +569,20 @@ impl PhotoScreen {
 
     fn send(&mut self, ctx: &Ctx) -> Task<Message> {
         let prompt = self.prompt.text().trim().to_owned();
-        if prompt.is_empty() || self.running() {
+        if prompt.is_empty() || self.busy(ctx) {
             return Task::none();
         }
-        if !ctx.capabilities().supports_edits {
-            return Task::done(Message::error(
-                ctx.unavailable(ek_codex::runner::Role::Edit).into(),
-            ));
+        let mode = self.preset.mode();
+        if !self.can_edit(ctx) {
+            return Task::done(Message::error(ctx.unavailable(mode.role()).into()));
         }
         self.pending_prompt = Some(prompt.clone());
         self.prompt = text_editor::Content::new();
         let (app, pid, n) = (ctx.app.clone(), self.pid.clone(), self.shown);
+        let id = pid.clone();
         Task::perform(
-            blocking(move || app.start_edit(&pid, &prompt, Some(n))),
-            |r| Message::Photo(Msg::Started(r)),
+            blocking(move || app.start_edit_with_mode(&id, &prompt, Some(n), mode)),
+            move |r| Message::Photo(Msg::Started(pid, r)),
         )
     }
 
@@ -563,6 +620,7 @@ impl PhotoScreen {
         };
         let busy = self.busy(ctx);
         let stage: Element<'_, Message> = match self.tab {
+            Tab::Hud => self.hud.stage(),
             Tab::Tools => self.tools.stage(),
             Tab::Erase => self.erase.stage(),
             Tab::Codex => self.viewer(),
@@ -656,12 +714,14 @@ impl PhotoScreen {
 
         let tabs = row![
             tab_button("✦ AI", Tab::Codex, self.tab),
+            tab_button("PS5", Tab::Hud, self.tab),
             tab_button(crate::i18n::tr("✂ Инструменты"), Tab::Tools, self.tab),
             tab_button(crate::i18n::tr("🧽 Стереть и фон"), Tab::Erase, self.tab),
         ]
         .spacing(6)
         .wrap();
         let pane: Element<'_, Message> = match self.tab {
+            Tab::Hud => self.hud.pane(self.next_n(), busy),
             Tab::Codex => self.codex_pane(ctx, meta, busy),
             Tab::Tools => self.tools.pane(ctx, self.shown, self.next_n(), busy),
             Tab::Erase => self.erase.pane(ctx, self.next_n(), busy),
@@ -825,6 +885,10 @@ impl PhotoScreen {
         meta: &'a PhotoMeta,
         busy: bool,
     ) -> Element<'a, Message> {
+        let illustration = self.preset != Preset::Custom;
+        let role = self.preset.mode().role();
+        let provider = ctx.app.providers.provider(role);
+        let can_edit = self.can_edit(ctx);
         let mut history = column![].spacing(10);
         let branch = ek_core::store::version_chain(meta, self.shown).unwrap_or_default();
         let mut any = false;
@@ -856,27 +920,29 @@ impl PhotoScreen {
                 .spacing(4),
             );
         }
-        if !any {
-            history = history.push(
-                text(crate::trf!(
-                    "Опишите правку. Фото и запрос получит {}.",
-                    "Describe the edit. The photo and instruction go to {}.",
-                    ctx.app.providers.provider(ek_codex::runner::Role::Edit)
-                ))
-                .size(crate::theme::TEXT)
-                .style(muted),
-            );
-        }
         if let Some(job) = &self.snapshot {
             history = history.push(job_view(job));
         }
+        let history = (any || self.snapshot.is_some()).then(|| {
+            scrollable(history.padding([0, 6]))
+                .height(Length::Fill)
+                .anchor_bottom()
+        });
 
+        let show_preset = illustration && !self.prompt_locked();
         let editor = text_editor(&self.prompt)
             .style(crate::theme::editor)
             .placeholder(crate::i18n::tr(
                 "Например: убери провода с неба и сделай закат теплее",
             ))
-            .height(90)
+            .padding(10)
+            .height(if history.is_none() {
+                Length::Fill
+            } else if show_preset {
+                Length::Fixed(165.0)
+            } else {
+                Length::Fixed(90.0)
+            })
             .on_action(|a| Message::Photo(Msg::Prompt(a)))
             .key_binding(|kp| {
                 if kp.modifiers.command()
@@ -887,17 +953,32 @@ impl PhotoScreen {
                     text_editor::Binding::from_key_press(kp)
                 }
             });
-        let mut presets = iced::widget::Row::new().spacing(6);
-        for (name, body) in &self.presets {
-            presets = presets.push(
-                button(text(crate::i18n::tr(name.as_str())).size(12.0))
-                    .style(theme::chip)
-                    .on_press(Message::Photo(Msg::Preset(body.clone()))),
+        let mut illustrations = Row::new().spacing(6);
+        for preset in Preset::ART {
+            illustrations = illustrations.push(
+                button(text(preset.label()).size(12.0))
+                    .style(theme::chosen_chip(self.preset == preset))
+                    .on_press_maybe(
+                        (!self.prompt_locked()).then_some(Message::Photo(Msg::Preset(preset))),
+                    ),
             );
         }
-        let presets = scrollable(presets).direction(scrollable::Direction::Horizontal(
-            scrollable::Scrollbar::new().width(3).scroller_width(3),
-        ));
+        let mut presets = Row::new().spacing(6);
+        for (name, body) in &self.presets.others {
+            presets = presets.push(
+                button(text(crate::i18n::tr(name)).size(12.0))
+                    .style(theme::chip)
+                    .on_press_maybe(
+                        (!self.prompt_locked())
+                            .then(|| Message::Photo(Msg::LibraryPrompt(body.clone()))),
+                    ),
+            );
+        }
+        let presets = (!self.presets.others.is_empty()).then(|| {
+            scrollable(presets).direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::new().width(3).scroller_width(3),
+            ))
+        });
         let send: Element<'_, Message> = if self.running() {
             button(text(crate::i18n::tr("Остановить")))
                 .style(theme::danger)
@@ -909,21 +990,43 @@ impl PhotoScreen {
             } else {
                 "Ctrl+Enter"
             };
-            let label = crate::trf!(
-                "Редактировать v{} → v{}   {shortcut}",
-                "Edit v{} → v{}   {shortcut}",
-                self.shown,
-                self.next_n()
-            );
+            let action = match self.preset {
+                Preset::GtaVi => crate::i18n::choose("Создать постер", "Create poster"),
+                Preset::Ghibli | Preset::Shibuya => crate::i18n::choose("Нарисовать", "Illustrate"),
+                Preset::Custom => crate::i18n::choose("Редактировать", "Edit"),
+            };
+            let label = format!("{action} v{} → v{}   {shortcut}", self.shown, self.next_n());
             let b = button(text(label)).style(theme::primary).on_press_maybe(
-                (!busy && ctx.capabilities().supports_edits).then_some(Message::Photo(Msg::Send)),
+                (!busy && can_edit && !self.prompt.is_empty()).then_some(Message::Photo(Msg::Send)),
             );
-            if ctx.capabilities().supports_edits {
+            if can_edit {
                 busy_tip(b, busy)
             } else {
-                tip(b, ctx.unavailable(ek_codex::runner::Role::Edit))
+                tip(b, ctx.unavailable(role))
             }
         };
+
+        let hint = if can_edit {
+            crate::trf!(
+                "Фото и запрос получит {provider}",
+                "Photo and prompt go to {provider}"
+            )
+        } else {
+            ctx.unavailable(role).to_owned()
+        };
+        let preset_info = row![
+            text(hint)
+                .size(theme::SMALL)
+                .style(muted)
+                .width(Length::Fill),
+            show_preset.then(|| {
+                button(text(Preset::Custom.label()).size(12.0))
+                    .style(theme::secondary)
+                    .on_press(Message::Photo(Msg::Preset(Preset::Custom)))
+            }),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
 
         let mut stylebox = column![].spacing(8);
         if meta.current != 0 {
@@ -967,9 +1070,9 @@ impl PhotoScreen {
             );
         }
         column![
-            scrollable(history.padding([0, 6]))
-                .height(Length::Fill)
-                .anchor_bottom(),
+            history,
+            illustrations.wrap(),
+            preset_info,
             editor,
             presets,
             send,
@@ -1001,6 +1104,7 @@ pub fn load_styles(ctx: &Ctx) -> Task<Message> {
 
 fn tab_button(label: &str, tab: Tab, active: Tab) -> Element<'_, Message> {
     button(text(label).size(crate::theme::TEXT))
+        .padding([5, 8])
         .style(theme::tab(tab == active))
         .on_press(Message::Photo(Msg::Tab(tab)))
         .into()
@@ -1089,7 +1193,7 @@ mod tests {
     use crate::testing::{fake_ctx_with_codex, PID};
 
     fn opened(ctx: &Ctx) -> PhotoScreen {
-        let (mut s, _) = PhotoScreen::new(ctx, PID.into());
+        let (mut s, _) = PhotoScreen::new(ctx, PID.into(), Preset::default());
         let meta = ctx.app.root.load_meta(PID).unwrap();
         let _ = s.update(ctx, Msg::Loaded(Ok(meta)));
         s
@@ -1099,18 +1203,51 @@ mod tests {
         ek_core::jobs::wait(s.job.as_ref().unwrap(), Duration::from_secs(10))
     }
 
+    #[test]
+    fn poster_edits_survive_refresh_and_a_failed_start_but_can_be_replaced() {
+        use text_editor::{Action, Edit, Motion};
+        let (_t, ctx, _) = fake_ctx_with_codex();
+        let mut s = opened(&ctx);
+        let _ = s.update(&ctx, Msg::Prompt(Action::Move(Motion::DocumentEnd)));
+        let _ = s.update(&ctx, Msg::Prompt(Action::Edit(Edit::Insert('!'))));
+        let draft = s.prompt.text();
+        assert!(draft.ends_with('!'));
+        let _ = s.update(&ctx, Msg::Loaded(Ok(ctx.app.root.load_meta(PID).unwrap())));
+        assert_eq!(s.prompt.text(), draft);
+        assert_eq!(s.preset, Preset::GtaVi);
+        let _ = s.update(&ctx, Msg::Send);
+        let _ = s.update(
+            &ctx,
+            Msg::Started(crate::testing::OTHER.into(), Err("other photo".into())),
+        );
+        assert!(s.prompt_locked());
+        let _ = s.update(&ctx, Msg::Started(PID.into(), Err("offline".into())));
+        assert_eq!(s.prompt.text(), draft);
+        assert_eq!(s.preset, Preset::GtaVi);
+
+        let _ = s.update(&ctx, Msg::Prompt(Action::SelectAll));
+        let _ = s.update(&ctx, Msg::Prompt(Action::Edit(Edit::Insert('a'))));
+        assert_eq!(s.prompt.text(), "a");
+        assert_eq!(s.preset, Preset::Custom);
+        let _ = s.update(&ctx, Msg::Preset(Preset::GtaVi));
+        assert_eq!(s.preset, Preset::GtaVi);
+        let _ = s.update(&ctx, Msg::Preset(Preset::Custom));
+        assert!(s.prompt.is_empty());
+        assert_eq!(s.preset, Preset::Custom);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn edit_shows_log_then_new_version() {
         let (_t, ctx, codex) = fake_ctx_with_codex();
         *codex.delay.lock().unwrap() = Duration::from_millis(200);
         let mut s = opened(&ctx);
         assert_eq!(s.shown, 3);
-        let _ = s.update(&ctx, Msg::Preset("сделай теплее".into()));
+        let _ = s.update(&ctx, Msg::LibraryPrompt("сделай теплее".into()));
         let job = ctx
             .app
             .start_edit(PID, &s.prompt.text(), Some(s.shown))
             .unwrap();
-        let _ = s.update(&ctx, Msg::Started(Ok(job)));
+        let _ = s.update(&ctx, Msg::Started(PID.into(), Ok(job)));
         assert!(s.running());
         assert!(s.busy(&ctx));
         // The web may consume the finished job; the screen still sees its result.
@@ -1131,7 +1268,7 @@ mod tests {
         let before = ctx.app.root.load_meta(PID).unwrap().versions.len();
         s.pending_prompt = Some("убери провода".into());
         let job = ctx.app.start_edit(PID, "убери провода", Some(3)).unwrap();
-        let _ = s.update(&ctx, Msg::Started(Ok(job)));
+        let _ = s.update(&ctx, Msg::Started(PID.into(), Ok(job)));
         let _ = s.update(&ctx, Msg::Stop);
         let done = wait_job(&s);
         assert_eq!(done.status, JobStatus::Error);
@@ -1161,7 +1298,7 @@ mod tests {
         *codex.delay.lock().unwrap() = Duration::from_millis(500);
         let mut s = opened(&ctx);
         let job = ctx.app.start_edit(PID, "a", None).unwrap();
-        let _ = s.update(&ctx, Msg::Started(Ok(job)));
+        let _ = s.update(&ctx, Msg::Started(PID.into(), Ok(job)));
         assert!(s.busy(&ctx));
         let err = ctx.app.jobs.delete(PID).unwrap_err();
         assert_eq!(err.to_string(), ek_core::error::BUSY_MESSAGE);
