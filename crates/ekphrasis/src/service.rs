@@ -164,14 +164,31 @@ pub fn export_photo(
     version: Option<u32>,
     options: ExportOptions,
 ) -> Result<Exported> {
+    export_with_overlay(app, pid, version, options, None)
+}
+
+/// Export the shown version with an optional draft drawn on its clean parent.
+/// Use the shown version for the filename even when the parent supplies the pixels.
+pub fn export_with_overlay(
+    app: &App,
+    pid: &str,
+    version: Option<u32>,
+    options: ExportOptions,
+    overlay: Option<(u32, &ek_imaging::hud::Hud)>,
+) -> Result<Exported> {
     let ExportOptions {
         format,
         quality,
         max_side,
         strip_metadata,
     } = options;
-    let (meta, version, image) = tools::open_version(&app.root, pid, version)?;
-    let n = version.n;
+    let base = overlay.map(|(base, _)| base).or(version);
+    let (meta, source, image) = tools::open_version(&app.root, pid, base)?;
+    let (image, suffix) = match overlay {
+        Some((_, hud)) => (hud.apply(image)?, "-ps5"),
+        None => (image, ""),
+    };
+    let n = version.unwrap_or(source.n);
     let exif = if strip_metadata {
         None
     } else {
@@ -186,7 +203,7 @@ pub fn export_photo(
     Ok(Exported {
         version: n,
         bytes,
-        filename: format!("{stem}-v{n}{side}{}", format.extension()),
+        filename: format!("{stem}-v{n}{suffix}{side}{}", format.extension()),
         format,
     })
 }

@@ -5,6 +5,7 @@ pub mod adjust;
 pub mod color;
 pub mod export;
 pub mod geometry;
+pub mod hud;
 pub mod ops;
 pub mod preview;
 pub mod recipe;

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use ek_imaging::hud::Hud;
 use ekphrasis::service::{self, ExportOptions, Format};
 use iced::widget::{button, checkbox, column, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Task};
@@ -61,6 +62,7 @@ pub struct Export {
     pub strip_metadata: bool,
     pub error: Option<String>,
     pub saving: bool,
+    overlay: Option<(u32, Hud)>,
 }
 
 impl Default for Export {
@@ -72,6 +74,7 @@ impl Default for Export {
             strip_metadata: false,
             error: None,
             saving: false,
+            overlay: None,
         }
     }
 }
@@ -105,7 +108,18 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
     let wrap = |m: Msg| Message::Photo(PhotoMsg::Export(m));
     match msg {
         Msg::Open => {
-            screen.export = Some(Export::default());
+            let overlay = if screen.tab == super::Tab::Hud {
+                let Some(layer) = screen.hud.export() else {
+                    return Task::none();
+                };
+                Some(layer)
+            } else {
+                None
+            };
+            screen.export = Some(Export {
+                overlay,
+                ..Export::default()
+            });
             Task::none()
         }
         Msg::Close => {
@@ -156,7 +170,13 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
                         strip_metadata: form.strip_metadata,
                     };
                     return Task::perform(
-                        save(ctx.app.clone(), screen.pid.clone(), screen.shown, options),
+                        save(
+                            ctx.app.clone(),
+                            screen.pid.clone(),
+                            screen.shown,
+                            options,
+                            form.overlay.clone(),
+                        ),
                         move |r| wrap(Msg::Saved(r)),
                     );
                 }
@@ -185,8 +205,9 @@ async fn save(
     pid: String,
     n: u32,
     options: ExportOptions,
+    overlay: Option<(u32, Hud)>,
 ) -> Res<Option<PathBuf>> {
-    save_with_dialog(app, pid, n, options, |name| async move {
+    save_with_dialog(app, pid, n, options, overlay, |name| async move {
         rfd::AsyncFileDialog::new()
             .set_title(crate::i18n::tr("Экспорт"))
             .set_file_name(name)
@@ -202,6 +223,7 @@ async fn save_with_dialog<F, Fut>(
     pid: String,
     n: u32,
     options: ExportOptions,
+    overlay: Option<(u32, Hud)>,
     choose: F,
 ) -> Res<Option<PathBuf>>
 where
@@ -210,7 +232,10 @@ where
 {
     let out = blocking({
         let app = app.clone();
-        move || service::export_photo(&app, &pid, Some(n), options)
+        move || {
+            let overlay = overlay.as_ref().map(|(base, hud)| (*base, hud));
+            service::export_with_overlay(&app, &pid, Some(n), options, overlay)
+        }
     })
     .await?;
     let Some(path) = choose(out.filename).await else {
@@ -228,9 +253,16 @@ where
 pub fn view(form: &Export, shown: u32) -> Element<'_, Message> {
     let wrap = |m: Msg| Message::Photo(PhotoMsg::Export(m));
     let mut col = column![
-        text(crate::trf!("Экспорт v{shown}", "Export v{shown}"))
-            .size(crate::theme::HEADING)
-            .font(crate::theme::STRONG),
+        text(if form.overlay.is_some() {
+            crate::trf!(
+                "Экспорт v{shown} с кнопками PS5",
+                "Export v{shown} with PS5 prompts"
+            )
+        } else {
+            crate::trf!("Экспорт v{shown}", "Export v{shown}")
+        })
+        .size(crate::theme::HEADING)
+        .font(crate::theme::STRONG),
         row![
             text(crate::i18n::tr("Формат")).width(150),
             pick_list(Fmt::ALL, Some(form.fmt), move |f| wrap(Msg::Format(f)))
@@ -311,6 +343,42 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn export_uses_the_draft_on_its_clean_parent_without_saving_a_version() {
+        let (root, ctx) = fake_ctx();
+        let before = ctx.app.root.load_meta(PID).unwrap();
+        let clean = ctx
+            .app
+            .root
+            .version_image(PID, &before.versions[2].file)
+            .unwrap();
+        let mut draft = Hud::new(["Разбить окно", "Вскрыть", "Скопировать ключ"]);
+        draft.position = [0.0, 0.5];
+        let path = root.path().join("draft.png");
+        let chosen = path.clone();
+        let saved = save_with_dialog(
+            ctx.app.clone(),
+            PID.into(),
+            3,
+            ExportOptions {
+                format: Format::Png,
+                quality: 90,
+                max_side: None,
+                strip_metadata: true,
+            },
+            Some((2, draft.clone())),
+            move |name| async move {
+                assert!(name.ends_with("-v3-ps5.png"));
+                Some(chosen)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved, Some(path.clone()));
+        assert!(image::open(path).unwrap().to_rgba8() == draft.apply(clean).unwrap().to_rgba8());
+        assert_eq!(ctx.app.root.load_meta(PID).unwrap(), before);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn export_bytes_match_service_and_keep_meta() {
         let (root, ctx) = fake_ctx();
         let before = ctx.app.root.load_meta(PID).unwrap();
@@ -330,6 +398,7 @@ mod tests {
                     max_side: None,
                     strip_metadata: false,
                 },
+                None,
                 move |name| async move {
                     assert!(name.ends_with(fmt.format().extension()));
                     Some(chosen)

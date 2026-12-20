@@ -2,6 +2,7 @@
 
 pub mod erase;
 pub mod export;
+pub mod hud;
 pub mod tools;
 pub mod viewer;
 
@@ -33,6 +34,7 @@ const LOG_LINES: usize = 200;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Codex,
+    Hud,
     Tools,
     Erase,
 }
@@ -69,6 +71,7 @@ pub enum Msg {
     StyleApplied(Res<Option<String>>),
     Styles(Res<Vec<StyleChoice>>),
     Export(export::Msg),
+    Hud(hud::Msg),
     Tools(tools::Msg),
     Erase(erase::Msg),
 }
@@ -98,6 +101,7 @@ pub struct PhotoScreen {
     styles: Vec<StyleChoice>,
     style: Option<StyleChoice>,
     pub export: Option<export::Export>,
+    hud: hud::Editor,
     pub tools: tools::Tools,
     pub erase: erase::Erase,
 }
@@ -132,6 +136,7 @@ impl PhotoScreen {
             styles: vec![],
             style: None,
             export: None,
+            hud: hud::Editor::default(),
             tools: tools::Tools::default(),
             erase: erase::Erase::default(),
         };
@@ -187,7 +192,7 @@ impl PhotoScreen {
     }
 
     pub fn busy(&self, ctx: &Ctx) -> bool {
-        self.prompt_locked() || ctx.app.jobs.photo_busy(&self.pid)
+        self.prompt_locked() || self.hud.saving || ctx.app.jobs.photo_busy(&self.pid)
     }
 
     fn prompt_locked(&self) -> bool {
@@ -303,6 +308,9 @@ impl PhotoScreen {
                 if first {
                     tasks.push(self.load_original(ctx));
                 }
+                if self.tab == Tab::Hud {
+                    tasks.push(self.open_hud(ctx));
+                }
                 Task::batch(tasks)
             }
             Msg::Loaded(Err(e)) => Task::batch([
@@ -365,6 +373,7 @@ impl PhotoScreen {
             Msg::Tab(tab) => {
                 self.tab = tab;
                 match tab {
+                    Tab::Hud => self.open_hud(ctx),
                     Tab::Tools => self.tools.open(ctx, &self.pid, self.shown),
                     Tab::Erase => self.erase.open(ctx, &self.pid, self.shown),
                     Tab::Codex => Task::none(),
@@ -499,6 +508,7 @@ impl PhotoScreen {
                 Err(e) => Task::done(Message::error(e)),
             },
             Msg::Export(m) => export::update(self, ctx, m),
+            Msg::Hud(m) => hud::update(self, ctx, m),
             Msg::Tools(m) => {
                 let next = self.next_n();
                 self.tools.update(ctx, &self.pid, self.shown, next, m)
@@ -515,6 +525,13 @@ impl PhotoScreen {
         }
     }
 
+    fn open_hud(&mut self, ctx: &Ctx) -> Task<Message> {
+        let Some(meta) = self.meta.as_ref() else {
+            return Task::none();
+        };
+        self.hud.open(ctx, meta, self.shown, self.picture.as_ref())
+    }
+
     fn show(&mut self, ctx: &Ctx, n: u32) -> Task<Message> {
         if self.meta.as_ref().is_none_or(|m| version(m, n).is_err()) {
             return Task::none();
@@ -527,6 +544,7 @@ impl PhotoScreen {
         self.erase.reset();
         let mut tasks = vec![self.load_picture(ctx, n)];
         match self.tab {
+            Tab::Hud => tasks.push(self.open_hud(ctx)),
             Tab::Tools => tasks.push(self.tools.open(ctx, &self.pid, n)),
             Tab::Erase => tasks.push(self.erase.open(ctx, &self.pid, n)),
             Tab::Codex => {}
@@ -602,6 +620,7 @@ impl PhotoScreen {
         };
         let busy = self.busy(ctx);
         let stage: Element<'_, Message> = match self.tab {
+            Tab::Hud => self.hud.stage(),
             Tab::Tools => self.tools.stage(),
             Tab::Erase => self.erase.stage(),
             Tab::Codex => self.viewer(),
@@ -695,12 +714,14 @@ impl PhotoScreen {
 
         let tabs = row![
             tab_button("✦ AI", Tab::Codex, self.tab),
+            tab_button("PS5", Tab::Hud, self.tab),
             tab_button(crate::i18n::tr("✂ Инструменты"), Tab::Tools, self.tab),
             tab_button(crate::i18n::tr("🧽 Стереть и фон"), Tab::Erase, self.tab),
         ]
         .spacing(6)
         .wrap();
         let pane: Element<'_, Message> = match self.tab {
+            Tab::Hud => self.hud.pane(self.next_n(), busy),
             Tab::Codex => self.codex_pane(ctx, meta, busy),
             Tab::Tools => self.tools.pane(ctx, self.shown, self.next_n(), busy),
             Tab::Erase => self.erase.pane(ctx, self.next_n(), busy),
@@ -1083,6 +1104,7 @@ pub fn load_styles(ctx: &Ctx) -> Task<Message> {
 
 fn tab_button(label: &str, tab: Tab, active: Tab) -> Element<'_, Message> {
     button(text(label).size(crate::theme::TEXT))
+        .padding([5, 8])
         .style(theme::tab(tab == active))
         .on_press(Message::Photo(Msg::Tab(tab)))
         .into()

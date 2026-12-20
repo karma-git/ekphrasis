@@ -84,6 +84,22 @@ Choose [AI providers](cli.md#ai-providers) for vision and image editing in
 Settings. The chosen services receive prompts and images. See
 [privacy and data](privacy.md) before editing sensitive images.
 
+## PS5 controller prompts
+
+Open a photo or illustration and choose **PS5**. Three white prompts appear
+with their buttons on the right. The editor draws them locally and works
+with all AI providers switched off.
+
+- Edit a label or clear it to keep just the icon. Click the icon beside a
+  label and choose from 21 controls. Use **+ Row**, **↑** and **×** to add,
+  reorder and remove prompts.
+- Drag the group on the photo or click to place it. Adjust **Size** and
+  **Opacity**, or choose a corner or the center.
+- **Apply** creates a new full-resolution version. Reopen that version in
+  **PS5** to edit the prompts over the clean parent photo.
+- **Export** saves the photo with the current prompts, even before applying
+  them. **Transparent PNG** saves just the group for use in other editors.
+
 ## Local tools
 
 The Tools tab provides crop, flip, 90° rotation, straightening, resize, and light/color

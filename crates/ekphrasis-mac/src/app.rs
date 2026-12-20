@@ -1159,6 +1159,87 @@ mod tests {
         messages
     }
 
+    // Drain both the initial picture load and any coalesced overlay updates.
+    async fn finish_hud(photo: &mut PhotoScreen, ctx: &Ctx, task: Task<Message>) {
+        let mut pending = vec![task];
+        while let Some(task) = pending.pop() {
+            for message in outputs(task).await {
+                if let Message::Photo(m @ photo::Msg::Hud(_)) = message {
+                    pending.push(photo.update(ctx, m));
+                } else {
+                    assert!(!matches!(message, Message::Banner(..)), "{message:?}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hud_is_offline_and_reopens_from_the_clean_parent() {
+        use ek_imaging::hud::{Button, Hud};
+        use ekphrasis::providers::Provider;
+        use photo::hud::Msg as H;
+        let (_root, mut ctx, codex) = fake_ctx_with_codex();
+        ctx.app.providers.vision = Provider::Off;
+        ctx.app.providers.image = Provider::Off;
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let before = ctx.app.root.load_meta(PID).unwrap();
+        let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(before.clone())));
+        let _ = photo.update(&ctx, photo::Msg::Show(2));
+        let open = photo.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut photo, &ctx, open).await;
+        let redraw = photo.update(&ctx, photo::Msg::Hud(H::Label(0, "Открыть".into())));
+        for edit in [
+            H::Add,
+            H::Up(3),
+            H::Remove(2),
+            H::Select(0),
+            H::Choose(Button::R2),
+            H::Scale(145),
+            H::Opacity(80),
+            H::Move([0.25, 0.75]),
+        ] {
+            let _ = photo.update(&ctx, photo::Msg::Hud(edit));
+        }
+        finish_hud(&mut photo, &ctx, redraw).await;
+        assert_eq!(ctx.app.root.load_meta(PID).unwrap(), before);
+        let save = photo.update(&ctx, photo::Msg::Hud(H::Apply));
+        assert!(photo.busy(&ctx));
+        let duplicate = photo.update(&ctx, photo::Msg::Hud(H::Apply));
+        assert!(outputs(duplicate).await.is_empty());
+        finish_hud(&mut photo, &ctx, save).await;
+        assert_eq!(photo.shown, 4);
+        let saved = ctx.app.root.load_meta(PID).unwrap();
+        assert_eq!(&saved.versions[..4], before.versions.as_slice());
+        let v = &saved.versions[4];
+        assert_eq!(v.parent, Some(2));
+        let spec: Hud = serde_json::from_value(v.extra["ps5_overlay"].clone()).unwrap();
+        assert_eq!(spec.position, [0.25, 0.75]);
+        assert_eq!(spec.rows.len(), 3);
+        assert_eq!(spec.rows[0].label, "Открыть");
+        assert_eq!(spec.rows[0].button, Button::R2);
+
+        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let _ = next.update(&ctx, photo::Msg::Loaded(Ok(saved)));
+        let open = next.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut next, &ctx, open).await;
+        let _ = next.update(&ctx, photo::Msg::Hud(H::Move([0., 0.])));
+        let apply = next.update(&ctx, photo::Msg::Hud(H::Apply));
+        finish_hud(&mut next, &ctx, apply).await;
+        let latest = ctx.app.root.load_meta(PID).unwrap();
+        let v = &latest.versions[5];
+        assert_eq!(v.parent, Some(2));
+        let mut expected = spec;
+        expected.position = [0., 0.];
+        let clean = ctx
+            .app
+            .root
+            .version_image(PID, &latest.versions[2].file)
+            .unwrap();
+        let result = ctx.app.root.version_image(PID, &v.file).unwrap();
+        assert_eq!(result, expected.apply(clean).unwrap());
+        assert_eq!(codex.runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn each_illustration_waits_for_confirmation_and_uses_the_shown_version() {
         for (preset, marker) in [
