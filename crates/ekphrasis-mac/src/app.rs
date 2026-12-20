@@ -332,7 +332,7 @@ impl State {
                 (Screen::Gallery(s), t)
             }
             Route::Photo(pid) => {
-                let (s, t) = PhotoScreen::new(&ctx, pid);
+                let (s, t) = PhotoScreen::new(&ctx, pid, self.settings.default_preset);
                 (Screen::Photo(Box::new(s)), t)
             }
             Route::Styles => {
@@ -745,6 +745,11 @@ impl State {
                 }
                 settings_screen::run_checks(&ctx)
             }
+            S::DefaultPreset(preset) => {
+                self.settings.default_preset = preset;
+                self.save_settings();
+                Task::none()
+            }
             S::Vision(provider) => {
                 s.providers.vision = provider;
                 Task::none()
@@ -855,7 +860,7 @@ impl State {
             (Screen::Styles(s), Some(ctx)) => s.view(ctx),
             (Screen::Style(s), Some(ctx)) => s.view(ctx),
             (Screen::Batch(b), Some(ctx)) => b.view(ctx),
-            (Screen::Settings(s), Some(ctx)) => s.view(ctx),
+            (Screen::Settings(s), Some(ctx)) => s.view(ctx, self.settings.default_preset),
         };
         let mut page = column![self.top_bar()];
         for b in &self.banners {
@@ -1090,6 +1095,7 @@ fn choice_dialog<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presets::Preset;
     use crate::testing::{fake_ctx_with_codex, PID};
 
     fn state_with(ctx: Ctx) -> State {
@@ -1154,6 +1160,107 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn each_illustration_waits_for_confirmation_and_uses_the_shown_version() {
+        for (preset, marker) in [
+            (Preset::GtaVi, "GTA VI"),
+            (Preset::Ghibli, "Studio Ghibli"),
+            (Preset::Shibuya, "SPECIALZ"),
+        ] {
+            check_illustration(preset, marker).await;
+        }
+    }
+
+    async fn check_illustration(preset: Preset, marker: &str) {
+        use ek_codex::runner::Task as AiTask;
+        use ekphrasis::providers::Provider;
+        use std::sync::atomic::Ordering;
+
+        let (_root, mut ctx, codex) = fake_ctx_with_codex();
+        ctx.app.providers.vision = Provider::Off;
+        assert!(!ctx.capabilities().supports_edits);
+        let (mut photo, open) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        for message in outputs(open).await {
+            if let Message::Photo(m) = message {
+                let _ = photo.update(&ctx, m);
+            }
+        }
+        assert_eq!(photo.shown, 3);
+        let _ = photo.update(&ctx, photo::Msg::Show(2));
+        assert!(photo.prompt.text().contains("GTA VI"));
+        if preset != Preset::GtaVi {
+            let switch = photo.update(&ctx, photo::Msg::Preset(preset));
+            assert!(outputs(switch).await.is_empty());
+            assert!(!photo.prompt.text().contains("GTA VI"));
+        }
+        let draft = photo.prompt.text();
+        assert!(draft.contains(marker));
+        assert!(ctx.app.jobs.get(PID).is_none());
+        assert_eq!(codex.runs.load(Ordering::SeqCst), 0);
+
+        let send = photo.update(&ctx, photo::Msg::Send);
+        assert!(outputs(photo.update(&ctx, photo::Msg::Send))
+            .await
+            .is_empty());
+        let [Message::Photo(photo::Msg::Started(pid, Ok(job)))] = &outputs(send).await[..] else {
+            panic!("expected exactly one started job");
+        };
+        assert_eq!(pid, PID);
+        // Make the job finish before the UI receives Started.
+        let result = ek_core::jobs::wait(job, Duration::from_secs(5));
+        assert_eq!(result.status, ek_core::jobs::JobStatus::Done);
+        let _ = photo.update(&ctx, photo::Msg::Started(pid.clone(), Ok(job.clone())));
+        assert_eq!(photo.shown, 4);
+        assert!(photo.prompt.is_empty());
+        assert!(!photo.busy(&ctx));
+        assert_eq!(codex.runs.load(Ordering::SeqCst), 1);
+        let req = codex.last_request.lock().unwrap().take().unwrap();
+        assert!(
+            matches!(req.task, Some(AiTask::Generate { instruction, .. }) if instruction == draft)
+        );
+        assert!(req.prompt.contains("built-in image generation"));
+        assert!(!req.prompt.contains("style-render"));
+        assert!(req.prompt.contains("убери людей"));
+        assert!(!req.prompt.contains("добавь зерно"));
+        let meta = ctx.app.root.load_meta(PID).unwrap();
+        assert_eq!(meta.versions[4].parent, Some(2));
+        assert_eq!(meta.versions[4].prompt.as_deref(), Some(draft.as_str()));
+    }
+
+    #[tokio::test]
+    async fn disabled_image_provider_never_routes_illustrations_to_vision() {
+        let (_root, mut ctx, _) = fake_ctx_with_codex();
+        ctx.app.providers.image = ekphrasis::providers::Provider::Off;
+        assert!(ctx.capabilities().supports_edits);
+        for preset in Preset::ART {
+            let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), preset);
+            let draft = photo.prompt.text();
+            let messages = outputs(photo.update(&ctx, photo::Msg::Send)).await;
+            assert!(matches!(messages.as_slice(), [Message::Banner(..)]));
+            assert_eq!(photo.prompt.text(), draft);
+            assert!(ctx.app.jobs.get(PID).is_none());
+        }
+    }
+
+    #[test]
+    fn saving_the_default_preset_controls_the_next_photo_including_blank() {
+        let (_root, ctx, _) = fake_ctx_with_codex();
+        let prompts = crate::presets::Presets::load(&ctx.app.root);
+        let mut state = state_with(ctx);
+        for preset in Preset::OPTIONS {
+            let _ = state.navigate(Route::Settings);
+            let _ = state.update(Message::Settings(settings_screen::Msg::DefaultPreset(
+                preset,
+            )));
+            assert_eq!(Settings::load(&state.settings_dir).default_preset, preset);
+            let _ = state.navigate(Route::Photo(PID.into()));
+            let Screen::Photo(photo) = &state.screen else {
+                panic!("expected photo")
+            };
+            assert_eq!(photo.prompt.text(), prompts.prompt(preset));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn missing_codex_disables_actions() {
         const CHILD: &str = "EKPHRASIS_TEST_NO_CODEX";
         if std::env::var_os(CHILD).is_none() {
@@ -1174,7 +1281,7 @@ mod tests {
         let (_root, mut ctx, _) = fake_ctx_with_codex();
         ctx.codex_ok = which::which("codex").is_ok();
         assert!(!ctx.codex_ok);
-        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into());
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::Custom);
         photo.prompt = iced::widget::text_editor::Content::with_text("сделай светлее");
         let (mut styles, _) = StylesScreen::new(&ctx);
         let (mut style, _) = StyleScreen::new(&ctx, crate::testing::SID.into());

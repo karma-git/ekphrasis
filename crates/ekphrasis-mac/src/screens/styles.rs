@@ -8,6 +8,7 @@ use iced::{Alignment, Element, Length, Task};
 
 use crate::app::{Message, Route};
 use crate::ctx::{blocking, Ctx, Res};
+use crate::presets::Presets;
 use crate::screens::gallery::{kind_label, muted};
 use crate::theme;
 
@@ -34,7 +35,7 @@ pub struct StylesScreen {
     batches: Vec<(String, String)>,
     name: String,
     steps: text_editor::Content,
-    presets: Vec<(String, String)>,
+    presets: Presets,
     creating: bool,
 }
 
@@ -54,7 +55,7 @@ impl StylesScreen {
             batches: vec![],
             name: String::new(),
             steps: text_editor::Content::new(),
-            presets: ctx.app.root.presets(),
+            presets: Presets::load(&ctx.app.root),
             creating: false,
         };
         (s, Self::load(ctx))
@@ -204,11 +205,11 @@ impl StylesScreen {
             }
         }
         let mut presets = Row::new().spacing(6);
-        for (name, body) in &self.presets {
+        for (name, body) in self.presets.iter() {
             presets = presets.push(
-                button(text(name.as_str()).size(crate::theme::SMALL))
+                button(text(name).size(crate::theme::SMALL))
                     .style(theme::chip)
-                    .on_press(wrap(Msg::Preset(name.clone(), body.clone()))),
+                    .on_press(wrap(Msg::Preset(name.into(), body.into()))),
             );
         }
         let can = !self.name.trim().is_empty()

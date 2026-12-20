@@ -4,12 +4,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::presets::Preset;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Folder with `data/`, `styles/`, `models/`; asked on first run.
     pub root: Option<PathBuf>,
     pub providers: Option<ekphrasis::providers::Config>,
+    pub default_preset: Preset,
 }
 
 /// Location of settings and the single-instance socket.
@@ -128,6 +131,7 @@ mod tests {
         let s = Settings {
             root: Some("/tmp/фото".into()),
             providers: Some(ekphrasis::providers::Config::default()),
+            default_preset: Preset::Ghibli,
         };
         s.save(t.path()).unwrap();
         assert_eq!(Settings::load(t.path()), s);
@@ -144,7 +148,9 @@ mod tests {
             br#"{"root":"/x","port":9001,"autostart_server":true}"#,
         )
         .unwrap();
-        assert_eq!(Settings::load(t.path()).root, Some("/x".into()));
+        let legacy = Settings::load(t.path());
+        assert_eq!(legacy.root, Some("/x".into()));
+        assert_eq!(legacy.default_preset, Preset::GtaVi);
     }
 
     #[test]

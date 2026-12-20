@@ -103,9 +103,11 @@ environment. A Finder launch may have a different environment from Terminal.
 - `EKPHRASIS_VISION_PROVIDER` selects recipe generation, style compilation,
   QA and captions. Set `EKPHRASIS_VISION_MODEL` to a multimodal model ID for
   direct API calls.
-- `EKPHRASIS_IMAGE_PROVIDER` selects generative styles and masked fill.
+- `EKPHRASIS_IMAGE_PROVIDER` selects generative styles, masked fill and the
+  desktop editor's **GTA VI Poster**, **Studio Ghibli** and **JJK · Shibuya**
+  presets.
   Set `EKPHRASIS_IMAGE_MODEL` to an image-editing model ID for direct APIs.
-- Prompt edits go to the vision provider by default. Direct vision models
+- Regular prompt edits go to the vision provider by default. Direct vision models
   return recipes rendered locally at full resolution. Set
   `EKPHRASIS_IMAGE_EDITS=1` to send prompt edits to the image provider instead.
   A selected Codex runner retains its native choice of recipe or image editing.

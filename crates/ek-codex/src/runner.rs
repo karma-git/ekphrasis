@@ -368,14 +368,8 @@ pub fn renderer_arg(path: &Path) -> String {
         .into_owned()
 }
 
-pub fn edit_prompt(
-    src: &str,
-    out: &str,
-    request: &str,
-    history: &[String],
-    renderer: Option<&Path>,
-) -> String {
-    let history = if history.is_empty() {
+fn edit_history(history: &[String]) -> String {
+    if history.is_empty() {
         String::new()
     } else {
         format!(
@@ -386,7 +380,30 @@ pub fn edit_prompt(
                 .collect::<Vec<_>>()
                 .join("\n")
         )
-    };
+    }
+}
+
+/// Explicit image edits must also use generation when the selected provider is Codex.
+pub fn generate_prompt(src: &str, out: &str, request: &str, history: &[String]) -> String {
+    format!(
+        "Use the built-in image generation tool to edit the attached photo `{src}`.\n\n\
+         User request:\n{}\n\n\
+         Produce exactly ONE edited image and save it as `{out}` in the current directory. \
+         Leave existing files unchanged. Do not write code or recipes. \
+         Finish with one short sentence in the language of the request.\n{}",
+        request.trim(),
+        edit_history(history),
+    )
+}
+
+pub fn edit_prompt(
+    src: &str,
+    out: &str,
+    request: &str,
+    history: &[String],
+    renderer: Option<&Path>,
+) -> String {
+    let history = edit_history(history);
     let bin = renderer.map_or_else(|| "unavailable".into(), renderer_arg);
     let ops = edit_ops();
     let mut prompt = format_prompt(

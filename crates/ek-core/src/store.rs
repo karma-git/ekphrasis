@@ -251,7 +251,12 @@ pub fn load_presets(path: &Path) -> Vec<(String, String)> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    let Ok(serde_yaml::Value::Mapping(map)) = serde_yaml::from_str(&text) else {
+    parse_presets(&text)
+}
+
+/// Parse a library or embedded preset file with the same ordering and trimming.
+pub fn parse_presets(text: &str) -> Vec<(String, String)> {
+    let Ok(serde_yaml::Value::Mapping(map)) = serde_yaml::from_str(text) else {
         return Vec::new();
     };
     map.into_iter()

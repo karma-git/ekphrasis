@@ -53,7 +53,29 @@ name. The LUT should use a 3D grid of 2 to 256 samples per axis and a normalized
 
 ## Edit with words
 
-Select a photo/version, describe the change, and start the edit. By default Ekphrasis runs Codex
+Opening a photo fills the AI editor with **GTA VI Poster** by default. The
+three buttons above the prompt switch illustration styles. Each replaces the
+draft, which you can edit before sending. Opening a photo or picking a preset
+sends nothing.
+
+| Preset | What it asks the image model to draw |
+| --- | --- |
+| **GTA VI Poster** | A vertical 4:5 poster with a Vice City sunset and one logo at the bottom center. |
+| **Studio Ghibli** | A hand-drawn scene with warm light and a watercolor background, keeping the original setting and aspect ratio. |
+| **JJK · Shibuya** | A night scene inspired by the [SPECIALZ opening](https://www.youtube.com/watch?v=5yb2N3pnztU), with deep teal shadows, scarlet rim light and the original aspect ratio. |
+
+Select the photo version you want to use, then choose **Create poster** or
+**Illustrate**. With the prompt focused, Ctrl+Enter on Linux or Command+Enter
+on macOS also confirms. All three presets use the **Image generation and fill**
+provider shown in the editor. If it is unavailable, check **Settings → AI
+providers**. The result becomes a new version. Check the composition and any
+lettering before exporting, as they can vary.
+
+Choose **Custom prompt** to clear the field for a regular edit. To change the
+default for future photos, select a preset or **Custom prompt** in
+**Settings → Editor → When opening a photo**.
+
+For regular edits, describe the change and start the edit. By default Ekphrasis runs Codex
 as a subprocess and displays its event log. Codex can generate an image or write a
 recipe that the Rust renderer executes for precise adjustments. A completed result
 becomes a new version. Keep the app open until the job finishes.
@@ -87,8 +109,12 @@ be downloaded once.
 
 ## Presets, styles, batches
 
-`presets.yaml` in the library maps button labels to prompt text. Restart after editing
-it. Presets insert text into photo-edit and new-style forms.
+`presets.yaml` in the library maps button labels to prompt text. Reopen the photo
+or the Styles screen after editing it. The desktop app shows the three built-in
+illustration presets in older libraries without rewriting that file. To customize
+their prompts, use the keys `Постер GTA VI`, `Студия Ghibli` and `JJK · Сибуя`
+in either interface language. Presets insert text into photo-edit and new-style
+forms.
 
 Save a photo's current branch as a style, or create one from written steps. A style
 keeps a brief and, when available, reference before/after images. Codex can choose a local recipe or a generative workflow. Direct vision providers
