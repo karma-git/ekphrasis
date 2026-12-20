@@ -47,7 +47,11 @@ The PS5 photo overlay embeds the unmodified Open Sans Condensed Bold typeface
 from the Debian `fonts-open-sans` package. Digitized data copyright (c) 2010–2011,
 Google Corporation. The font is distributed under the
 [Apache License 2.0](crates/ek-imaging/assets/fonts/Apache-2.0.txt).
-The controller icons are drawn by Ekphrasis. No game files are bundled.
+Ekphrasis draws the controller icons, alarm shield, heart and selection
+frames in code. The transparent double portrait in
+`crates/ek-imaging/assets/hud/jason-lucia.webp` is an original illustration
+created with OpenAI ImageGen for the photo overlay. No game files or
+screenshots are bundled.
 
 Fixture images in `tests/fixtures/` and app artwork in
 `crates/ekphrasis-mac/assets/` are included under the project's MIT license.

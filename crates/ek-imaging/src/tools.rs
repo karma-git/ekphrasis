@@ -51,11 +51,16 @@ pub fn apply_hud(
     let (meta, source, image) = open_version(root, pid, Some(base))?;
     let rendered = hud.apply(image)?;
     let mut prompt = String::from("PS5");
-    for row in &hud.rows {
-        if !row.label.trim().is_empty() {
-            prompt.push_str(" · ");
-            prompt.push_str(row.label.trim());
+    if hud.layout.visible(crate::hud::Layer::Menu) {
+        for row in &hud.rows {
+            if !row.label.trim().is_empty() {
+                prompt.push_str(" · ");
+                prompt.push_str(row.label.trim());
+            }
         }
+    }
+    if hud.layout.visible(crate::hud::Layer::Switch) {
+        prompt.push_str(" · R1 · Jason / Lucia");
     }
     let version = NewVersion {
         n: next_version_n(&meta),

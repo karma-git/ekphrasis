@@ -1241,6 +1241,80 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn hud_keeps_car_and_switch_separate_when_saving_and_reopening() {
+        use ek_imaging::hud::{Character, Hud, Layer, Layout};
+        use photo::hud::Msg as H;
+        let (_root, ctx, codex) = fake_ctx_with_codex();
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let original = ctx.app.root.load_meta(PID).unwrap();
+        let base = original.current;
+        let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(original)));
+        let open = photo.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut photo, &ctx, open).await;
+        let first = photo.update(&ctx, photo::Msg::Hud(H::CarMenu { russian: false }));
+        for edit in [
+            H::Alarm(0),
+            H::Alarm(0),
+            H::Move([0.3, 0.6]),
+            H::Scale(85),
+            H::Focus(Layer::Switch),
+            H::Character(Character::Lucia),
+            H::Move([0.92, 0.93]),
+            H::Scale(110),
+            H::Opacity(90),
+        ] {
+            let _ = photo.update(&ctx, photo::Msg::Hud(edit));
+        }
+        finish_hud(&mut photo, &ctx, first).await;
+        let save = photo.update(&ctx, photo::Msg::Hud(H::Apply));
+        finish_hud(&mut photo, &ctx, save).await;
+        let meta = ctx.app.root.load_meta(PID).unwrap();
+        let saved = meta.versions.last().unwrap();
+        let mut spec: Hud = serde_json::from_value(saved.extra["ps5_overlay"].clone()).unwrap();
+        assert_eq!(spec.layout, Layout::Both);
+        assert!(spec.buttons_left && !spec.rows[0].alarm && spec.rows[1].alarm);
+        assert_eq!(spec.rows[0].label, "Slim Jim");
+        assert_eq!(
+            (spec.position, spec.scale, spec.opacity),
+            ([0.3, 0.6], 85, 100)
+        );
+        assert_eq!(spec.switcher.active, Character::Lucia);
+        assert_eq!(spec.switcher.position, [0.92, 0.93]);
+        assert_eq!((spec.switcher.scale, spec.switcher.opacity), (110, 90));
+
+        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let _ = next.update(&ctx, photo::Msg::Loaded(Ok(meta)));
+        let open = next.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut next, &ctx, open).await;
+        for edit in [
+            H::Hide(Layer::Menu),
+            H::Character(Character::Jason),
+            H::Apply,
+        ] {
+            let task = next.update(&ctx, photo::Msg::Hud(edit));
+            finish_hud(&mut next, &ctx, task).await;
+        }
+        let latest = ctx.app.root.load_meta(PID).unwrap();
+        let last = latest.versions.last().unwrap();
+        spec.layout = Layout::Switch;
+        spec.switcher.active = Character::Jason;
+        assert_eq!(last.parent, Some(base));
+        assert_eq!(
+            last.extra["ps5_overlay"],
+            serde_json::to_value(&spec).unwrap()
+        );
+        assert!(!last.prompt.as_deref().unwrap().contains("Slim Jim"));
+        let clean = ctx
+            .app
+            .root
+            .version_image(PID, &latest.versions[base as usize].file)
+            .unwrap();
+        let result = ctx.app.root.version_image(PID, &last.file).unwrap();
+        assert!(result == spec.apply(clean).unwrap());
+        assert_eq!(codex.runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn each_illustration_waits_for_confirmation_and_uses_the_shown_version() {
         for (preset, marker) in [
             (Preset::GtaVi, "GTA VI"),

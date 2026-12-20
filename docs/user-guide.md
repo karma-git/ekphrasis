@@ -87,18 +87,27 @@ Settings. The chosen services receive prompts and images. See
 ## PS5 controller prompts
 
 Open a photo or illustration and choose **PS5**. Three white prompts appear
-with their buttons on the right. The editor draws them locally and works
-with all AI providers switched off.
+with their buttons on the right. Both the prompts and the character switch
+work locally, even with all AI providers switched off.
 
 - Edit a label or clear it to keep just the icon. Click the icon beside a
   label and choose from 21 controls. Use **+ Row**, **↑** and **×** to add,
   reorder and remove prompts.
-- Drag the group on the photo or click to place it. Adjust **Size** and
-  **Opacity**, or choose a corner or the center.
+- Click the shield in any row to add or remove a red alarm icon. **Buttons
+  on left** moves the controls to the other side. Under **Car**, choose
+  **EN** or **RU** to replace the rows with two prompts, **Slim Jim** (△)
+  and **Smash Window** (□). Only the second row has an alarm.
+- Choose **+ R1 Jason & Lucia** to add the character switch. Click a portrait
+  to highlight it, or click **R1** to toggle the selection. Use the **×**
+  beside a layer to hide it. **+** brings it back.
+- Drag either layer on the photo. Click a layer to adjust its **Size**,
+  **Opacity** or position independently. Click empty space to place the
+  selected layer there.
 - **Apply** creates a new full-resolution version. Reopen that version in
   **PS5** to edit the prompts over the clean parent photo.
-- **Export** saves the photo with the current prompts, even before applying
-  them. **Transparent PNG** saves just the group for use in other editors.
+- **Export** saves the photo with all visible layers, even before applying
+  them. **Transparent PNG** saves the selected layer on its own. When both
+  are visible this button reads **Prompts PNG** or **Characters PNG**.
 
 ## Local tools
 
