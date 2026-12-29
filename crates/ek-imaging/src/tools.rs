@@ -49,8 +49,12 @@ pub fn apply_hud(
     let _guard = locks.try_lock(root, pid)?;
     let started = Instant::now();
     let (meta, source, image) = open_version(root, pid, Some(base))?;
-    let rendered = hud.apply(image)?;
+    let rendered = hud.apply_in(Some(root), image)?;
     let mut prompt = String::from("PS5");
+    for sticker in &hud.stickers {
+        prompt.push_str(" · ");
+        prompt.push_str(&sticker.asset.name);
+    }
     if hud.layout.visible(crate::hud::Layer::Menu) {
         for row in &hud.rows {
             if !row.label.trim().is_empty() {

@@ -48,3 +48,4 @@ foreign-types = "0.5"
 [dev-dependencies]
 tempfile.workspace = true
 iced_runtime = "0.14"
+zip = { version = "8", default-features = false }

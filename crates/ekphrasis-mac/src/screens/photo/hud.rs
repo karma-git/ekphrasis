@@ -2,7 +2,9 @@
 //! when the text changes. A drag updates its position without decoding any photo.
 
 mod controls;
+mod packs;
 mod stage;
+use ek_imaging::hud::pack::{self, Pack, Sticker, MAX_STICKERS};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,6 +28,13 @@ type Layers = Vec<(Layer, Picture)>;
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Import,
+    Thumbnail(Arc<Sticker>, Res<Handle>),
+    Packs(String, u32, Res<Vec<Pack>>),
+    Imported(String, u32, Res<Option<Pack>>),
+    PickPack(usize),
+    PickAsset(usize),
+    Place(bool),
     Loaded(String, u32, Res<Picture>),
     Rendered(Arc<Hud>, Res<Layers>),
     Focus(Layer),
@@ -63,6 +72,12 @@ fn initial() -> Hud {
 }
 
 pub struct Editor {
+    packs: Vec<Pack>,
+    pack: usize,
+    asset: usize,
+    importing: bool,
+    loading: Option<Arc<Sticker>>,
+    thumbnail: Option<Handle>,
     shown: Option<u32>,
     base: u32,
     picture: Option<Picture>,
@@ -80,6 +95,12 @@ pub struct Editor {
 impl Default for Editor {
     fn default() -> Self {
         Self {
+            packs: vec![],
+            pack: 0,
+            asset: 0,
+            importing: false,
+            loading: None,
+            thumbnail: None,
             shown: None,
             base: 0,
             picture: None,
@@ -121,9 +142,7 @@ impl Editor {
                     .parent
                     .ok_or_else(|| ek_core::Error::BadInput("Missing PS5 overlay parent".into()))?;
                 self.saved = Some(draft.clone());
-                if draft.layout == Layout::Switch {
-                    self.focus = Layer::Switch;
-                }
+                self.focus = draft.layers().next().unwrap();
                 self.draft = draft;
             }
             Ok::<_, ek_core::Error>(version(meta, self.base)?.file.clone())
@@ -135,27 +154,36 @@ impl Editor {
                 return Task::none();
             }
         };
+        let root = ctx.app.root.clone();
+        let pid = meta.id.clone();
+        let catalog = Task::perform(blocking(move || pack::catalog(&root)), move |r| {
+            wrap(Msg::Packs(pid, shown, r))
+        });
         if let Some((_, picture)) = current.filter(|(n, _)| *n == self.base) {
             self.picture = Some(picture.clone());
-            return self.render();
+            return Task::batch([catalog, self.render(ctx)]);
         }
         let (root, cache, pid) = (ctx.app.root.clone(), ctx.cache.clone(), meta.id.clone());
         let id = pid.clone();
-        Task::perform(
-            blocking(move || cache.version_picture(&root, &id, &file, Some(PICTURE_SIDE))),
-            move |r| wrap(Msg::Loaded(pid, shown, r)),
-        )
+        Task::batch([
+            catalog,
+            Task::perform(
+                blocking(move || cache.version_picture(&root, &id, &file, Some(PICTURE_SIDE))),
+                move |r| wrap(Msg::Loaded(pid, shown, r)),
+            ),
+        ])
     }
 
     // At most one preview at a time. If edits arrive while rasterizing, render
     // only the latest draft after this task completes.
-    fn render(&mut self) -> Task<Message> {
+    fn render(&mut self, ctx: &Ctx) -> Task<Message> {
         let Some(source) = self.picture.as_ref() else {
             return Task::none();
         };
         if self.rendering.is_some() {
             return Task::none();
         }
+        let root = ctx.app.root.clone();
         let size = (source.width, source.height);
         let draft = Arc::new(self.draft.clone());
         let cached = self.layers.clone();
@@ -165,10 +193,7 @@ impl Editor {
         Task::perform(
             blocking(move || {
                 let mut layers = Vec::new();
-                for kind in [Layer::Menu, Layer::Switch] {
-                    if !draft.layout.visible(kind) {
-                        continue;
-                    }
+                for kind in draft.layers() {
                     if previous
                         .as_ref()
                         .is_some_and(|p| p.same_artwork(&draft, kind))
@@ -178,7 +203,7 @@ impl Editor {
                             continue;
                         }
                     }
-                    let pixels = draft.render_layer(kind, size)?;
+                    let pixels = draft.render_layer_in(Some(&root), kind, size)?;
                     let (width, height) = pixels.dimensions();
                     layers.push((
                         kind,
@@ -231,12 +256,72 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
     let n = screen.shown;
     let draft = &mut editor.draft;
     match msg {
-        Msg::Loaded(ref pid, source, _)
+        Msg::Packs(ref pid, source, _)
+        | Msg::Imported(ref pid, source, _)
+        | Msg::Loaded(ref pid, source, _)
         | Msg::Applied(ref pid, source, _)
         | Msg::Saved(ref pid, source, _)
             if pid != &screen.pid || editor.shown != Some(source) =>
         {
             return Task::none()
+        }
+        Msg::Thumbnail(key, result) => {
+            if !editor
+                .loading
+                .as_ref()
+                .is_some_and(|job| Arc::ptr_eq(job, &key))
+            {
+                return Task::none();
+            }
+            editor.loading = None;
+            if editor.selection().as_ref() != Some(key.as_ref()) {
+                return editor.preview(ctx);
+            }
+            return match result {
+                Ok(handle) => {
+                    editor.thumbnail = Some(handle);
+                    Task::none()
+                }
+                Err(e) => Task::done(Message::error(e)),
+            };
+        }
+        Msg::Packs(_, _, result) => match result {
+            Ok(packs) => {
+                for p in packs {
+                    if !editor.packs.iter().any(|a| a.id == p.id) {
+                        editor.packs.push(p)
+                    }
+                }
+                editor.sync_picker();
+                return editor.preview(ctx);
+            }
+            Err(e) => return Task::done(Message::error(e)),
+        },
+        Msg::Imported(_, _, result) => {
+            editor.importing = false;
+            let pack = match result {
+                Err(e) => return Task::done(Message::error(e)),
+                Ok(None) => return Task::none(),
+                Ok(Some(p)) => p,
+            };
+            let count = pack.assets.len();
+            editor.pack = editor
+                .packs
+                .iter()
+                .position(|p| p.id == pack.id)
+                .unwrap_or_else(|| {
+                    editor.packs.push(pack);
+                    editor.packs.len() - 1
+                });
+            editor.asset = 0;
+            return Task::batch([
+                editor.preview(ctx),
+                editor.render(ctx),
+                Task::done(Message::info(crate::trf!(
+                    "Набор доступен · {count} элементов",
+                    "Pack available · {count} assets"
+                ))),
+            ]);
         }
         Msg::Loaded(_, _, Ok(picture)) => editor.picture = Some(picture),
         Msg::Loaded(_, _, Err(error)) => {
@@ -253,11 +338,10 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
             }
             editor.rendering = None;
             if key.layout != draft.layout
-                || [Layer::Menu, Layer::Switch]
-                    .iter()
-                    .any(|&kind| draft.layout.visible(kind) && !key.same_artwork(draft, kind))
+                || key.stickers.len() != draft.stickers.len()
+                || draft.layers().any(|kind| !key.same_artwork(draft, kind))
             {
-                return editor.render();
+                return editor.render(ctx);
             }
             match result {
                 Ok(layers) => {
@@ -304,6 +388,45 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
         _ if editor.saving || screen.tab != Tab::Hud || editor.shown != Some(n) => {
             return Task::none()
         }
+        Msg::Import if !editor.importing => {
+            editor.importing = true;
+            let pid = screen.pid.clone();
+            return Task::perform(packs::import(ctx.app.root.clone()), move |r| {
+                wrap(Msg::Imported(pid, n, r))
+            });
+        }
+        Msg::PickPack(i) if i < editor.packs.len() => {
+            editor.pack = i;
+            editor.asset = 0;
+            return editor.preview(ctx);
+        }
+        Msg::PickAsset(i) => {
+            editor.asset = i;
+            return editor.preview(ctx);
+        }
+        Msg::Place(replace) => {
+            let Some(pack) = editor.packs.get(editor.pack) else {
+                return Task::none();
+            };
+            let Some(asset) = pack.assets.get(editor.asset) else {
+                return Task::none();
+            };
+            let next = Sticker::new(pack, asset);
+            if replace {
+                let Layer::Sticker(i) = editor.focus else {
+                    return Task::none();
+                };
+                let old = &mut draft.stickers[i];
+                old.pack = next.pack;
+                old.asset = next.asset;
+            } else if draft.stickers.len() < MAX_STICKERS {
+                if editor.saved.is_none() && *draft == initial() {
+                    draft.layout = Layout::Stickers;
+                }
+                editor.focus = Layer::Sticker(draft.stickers.len());
+                draft.stickers.push(next)
+            }
+        }
         Msg::Apply => {
             if busy
                 || editor.layers.is_empty()
@@ -336,6 +459,12 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
                 move |r| wrap(Msg::Saved(pid, n, r)),
             );
         }
+        Msg::Focus(Layer::Sticker(i)) if i < draft.stickers.len() => {
+            editor.focus = Layer::Sticker(i);
+            editor.sync_picker();
+            return editor.preview(ctx);
+        }
+        Msg::Focus(Layer::Sticker(_)) => return Task::none(),
         Msg::Focus(layer) => {
             editor.focus = layer;
             if draft.layout.visible(layer) {
@@ -349,13 +478,35 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
             {
                 draft.switcher.position[0] = 0.03;
             }
-            draft.layout = Layout::Both;
-        }
-        Msg::Hide(layer) if draft.layout == Layout::Both => {
-            (draft.layout, editor.focus) = match layer {
-                Layer::Menu => (Layout::Switch, Layer::Switch),
-                Layer::Switch => (Layout::Menu, Layer::Menu),
+            draft.layout = match (draft.layout, layer) {
+                (Layout::Stickers, Layer::Menu) => Layout::Menu,
+                (Layout::Stickers, Layer::Switch) => Layout::Switch,
+                _ => Layout::Both,
             };
+        }
+        Msg::Hide(layer) if draft.layers().count() > 1 && draft.layers().any(|k| k == layer) => {
+            match layer {
+                Layer::Sticker(i) => {
+                    draft.stickers.remove(i);
+                }
+                Layer::Menu => {
+                    draft.layout = if draft.layout == Layout::Both {
+                        Layout::Switch
+                    } else {
+                        Layout::Stickers
+                    }
+                }
+                Layer::Switch => {
+                    draft.layout = if draft.layout == Layout::Both {
+                        Layout::Menu
+                    } else {
+                        Layout::Stickers
+                    }
+                }
+            }
+            editor.focus = draft.layers().next().unwrap();
+            editor.sync_picker();
+            return Task::batch([editor.preview(ctx), editor.render(ctx)]);
         }
         Msg::Character(active) if draft.layout.visible(Layer::Switch) => {
             editor.focus = Layer::Switch;
@@ -406,6 +557,7 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
         Msg::Move(pos) if pos.iter().all(|v| v.is_finite()) => {
             let position = pos.map(|v| v.clamp(0., 1.));
             match editor.focus {
+                Layer::Sticker(i) => draft.stickers[i].position = position,
                 Layer::Menu => draft.position = position,
                 Layer::Switch => draft.switcher.position = position,
             }
@@ -414,6 +566,7 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
         Msg::Scale(scale) => {
             let scale = scale.clamp(MIN_SCALE, MAX_SCALE);
             match editor.focus {
+                Layer::Sticker(i) => draft.stickers[i].scale = scale,
                 Layer::Menu => draft.scale = scale,
                 Layer::Switch => draft.switcher.scale = scale,
             }
@@ -421,6 +574,7 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
         Msg::Opacity(value) => {
             let opacity = value.clamp(1, 100);
             match editor.focus {
+                Layer::Sticker(i) => draft.stickers[i].opacity = value,
                 Layer::Menu => draft.opacity = opacity,
                 Layer::Switch => draft.switcher.opacity = opacity,
             }
@@ -432,11 +586,12 @@ pub fn update(screen: &mut PhotoScreen, ctx: &Ctx, msg: Msg) -> Task<Message> {
         }
         _ => return Task::none(),
     }
-    editor.render()
+    editor.render(ctx)
 }
 
 async fn save_png(root: ek_core::store::Root, draft: Hud, focus: Layer) -> Res<Option<PathBuf>> {
     let filename = match (focus, draft.switcher.active) {
+        (Layer::Sticker(_), _) => "overlay.png",
         (Layer::Menu, _) => "PS5.png",
         (Layer::Switch, Character::Jason) => "PS5-Jason.png",
         (Layer::Switch, Character::Lucia) => "PS5-Lucia.png",
@@ -452,7 +607,7 @@ async fn save_png(root: ek_core::store::Root, draft: Hud, focus: Layer) -> Res<O
     };
     let path = file.path().to_path_buf();
     blocking(move || {
-        let layer = draft.render_layer(focus, (4800, 4800))?;
+        let layer = draft.render_layer_in(Some(&root), focus, (4800, 4800))?;
         let bytes =
             ek_imaging::export::encode(&layer.into(), ek_imaging::export::Format::Png, 100, None)?;
         root.write_export(&path, &bytes, true)?;

@@ -185,7 +185,7 @@ pub fn export_with_overlay(
     let base = overlay.map(|(base, _)| base).or(version);
     let (meta, source, image) = tools::open_version(&app.root, pid, base)?;
     let (image, suffix) = match overlay {
-        Some((_, hud)) => (hud.apply(image)?, "-ps5"),
+        Some((_, hud)) => (hud.apply_in(Some(&app.root), image)?, "-ps5"),
         None => (image, ""),
     };
     let n = version.unwrap_or(source.n);

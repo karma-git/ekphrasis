@@ -2,6 +2,8 @@
 //! system (100 units per face button) for preview, transparent PNG and full-size output.
 
 mod buttons;
+pub mod pack;
+use ek_core::store::Root;
 mod lettering;
 mod symbols;
 
@@ -56,6 +58,7 @@ pub enum Character {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
+    Sticker(usize),
     Menu,
     Switch,
 }
@@ -67,13 +70,16 @@ pub enum Layout {
     Menu,
     Switch,
     Both,
+    Stickers,
 }
 
 impl Layout {
     pub fn visible(self, layer: Layer) -> bool {
         matches!(
             (self, layer),
-            (Self::Both, _) | (Self::Menu, Layer::Menu) | (Self::Switch, Layer::Switch)
+            (Self::Both, Layer::Menu | Layer::Switch)
+                | (Self::Menu, Layer::Menu)
+                | (Self::Switch, Layer::Switch)
         )
     }
 }
@@ -99,6 +105,8 @@ impl Default for Switcher {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hud {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stickers: Vec<pack::Sticker>,
     pub rows: Vec<Action>,
     /// Fraction of available travel, after subtracting the artwork dimensions.
     pub position: [f32; 2],
@@ -116,6 +124,7 @@ pub struct Hud {
 impl Hud {
     pub fn new(labels: [&str; 3]) -> Self {
         Self {
+            stickers: Vec::new(),
             rows: labels
                 .into_iter()
                 .zip([Button::Square, Button::Cross, Button::Triangle])
@@ -141,8 +150,16 @@ impl Hud {
         self.buttons_left = true;
     }
 
+    pub fn layers(&self) -> impl Iterator<Item = Layer> + '_ {
+        [Layer::Menu, Layer::Switch]
+            .into_iter()
+            .filter(|&layer| self.layout.visible(layer))
+            .chain((0..self.stickers.len()).map(Layer::Sticker))
+    }
+
     pub fn position(&self, layer: Layer) -> [f32; 2] {
         match layer {
+            Layer::Sticker(i) => self.stickers[i].position,
             Layer::Menu => self.position,
             Layer::Switch => self.switcher.position,
         }
@@ -151,6 +168,17 @@ impl Hud {
     /// Positions and visibility affect composition, not the pixels of a sticker.
     pub fn same_artwork(&self, other: &Self, layer: Layer) -> bool {
         match layer {
+            Layer::Sticker(i) => {
+                self.stickers
+                    .get(i)
+                    .zip(other.stickers.get(i))
+                    .is_some_and(|(a, b)| {
+                        a.pack == b.pack
+                            && a.asset == b.asset
+                            && a.scale == b.scale
+                            && a.opacity == b.opacity
+                    })
+            }
             Layer::Menu => {
                 self.rows == other.rows
                     && self.buttons_left == other.buttons_left
@@ -171,7 +199,13 @@ impl Hud {
                 && (MIN_SCALE..=MAX_SCALE).contains(&scale)
                 && (1..=100).contains(&opacity)
         };
-        if !(1..=MAX_ROWS).contains(&self.rows.len())
+        if self.stickers.len() > pack::MAX_STICKERS
+            || (self.layout == Layout::Stickers && self.stickers.is_empty())
+            || self
+                .stickers
+                .iter()
+                .any(|a| !a.valid() || !valid(a.position, a.scale, a.opacity))
+            || !(1..=MAX_ROWS).contains(&self.rows.len())
             || self.rows.iter().any(|r| {
                 r.label.chars().count() > MAX_LABEL || r.label.chars().any(char::is_control)
             })
@@ -193,6 +227,15 @@ impl Hud {
     }
 
     pub fn render_layer(&self, layer: Layer, size: (u32, u32)) -> Result<RgbaImage> {
+        self.render_layer_in(None, layer, size)
+    }
+
+    pub fn render_layer_in(
+        &self,
+        root: Option<&Root>,
+        layer: Layer,
+        size: (u32, u32),
+    ) -> Result<RgbaImage> {
         self.validate()?;
         let (w, h) = (size.0 as f32, size.1 as f32);
         if w == 0.0
@@ -200,6 +243,16 @@ impl Hud {
             || u64::from(size.0) * u64::from(size.1) > ek_core::upload::MAX_PIXELS
         {
             return Err(Error::BadInput("Invalid PS5 canvas dimensions".into()));
+        }
+        if let Layer::Sticker(i) = layer {
+            let item = self
+                .stickers
+                .get(i)
+                .ok_or_else(|| Error::BadInput("Unknown layer".into()))?;
+            return item.render(
+                root.ok_or_else(|| Error::BadInput("Missing overlay library".into()))?,
+                size,
+            );
         }
         if layer == Layer::Switch {
             return symbols::switcher(&self.switcher, size);
@@ -256,15 +309,17 @@ impl Hud {
 
     /// Render once, preserving the original pixels everywhere outside the overlay.
     pub fn apply(&self, image: DynamicImage) -> Result<DynamicImage> {
+        self.apply_in(None, image)
+    }
+    pub fn apply_in(&self, root: Option<&Root>, image: DynamicImage) -> Result<DynamicImage> {
+        self.validate()?;
         let mut out = image.into_rgba8();
-        for kind in [Layer::Menu, Layer::Switch] {
-            if self.layout.visible(kind) {
-                let layer = self.render_layer(kind, out.dimensions())?;
-                let pos = self.position(kind);
-                let x = ((out.width() - layer.width()) as f32 * pos[0]).round() as i64;
-                let y = ((out.height() - layer.height()) as f32 * pos[1]).round() as i64;
-                image::imageops::overlay(&mut out, &layer, x, y);
-            }
+        for kind in self.layers() {
+            let layer = self.render_layer_in(root, kind, out.dimensions())?;
+            let pos = self.position(kind);
+            let x = ((out.width() - layer.width()) as f32 * pos[0]).round() as i64;
+            let y = ((out.height() - layer.height()) as f32 * pos[1]).round() as i64;
+            image::imageops::overlay(&mut out, &layer, x, y);
         }
         Ok(DynamicImage::ImageRgba8(out))
     }
@@ -287,6 +342,10 @@ fn canvas(size: (u32, u32), scale: u16, width: f32, height: f32) -> Result<(Pixm
 fn straight_rgba(pixmap: Pixmap, opacity: u8) -> RgbaImage {
     let (width, height) = (pixmap.width(), pixmap.height());
     let mut bytes = pixmap.take();
+    unpremultiply(&mut bytes, opacity);
+    RgbaImage::from_raw(width, height, bytes).expect("RGBA pixmap size")
+}
+fn unpremultiply(bytes: &mut [u8], opacity: u8) {
     for p in bytes.as_chunks_mut::<4>().0 {
         let a = u16::from(p[3]);
         if a != 0 && a != 255 {
@@ -296,7 +355,6 @@ fn straight_rgba(pixmap: Pixmap, opacity: u8) -> RgbaImage {
         }
         p[3] = ((a * u16::from(opacity) + 50) / 100) as u8;
     }
-    RgbaImage::from_raw(width, height, bytes).expect("RGBA pixmap size")
 }
 
 fn paint(color: Color) -> Paint<'static> {

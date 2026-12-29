@@ -1174,6 +1174,80 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn local_pack_layers_survive_source_removal_and_reopening() {
+        use ek_imaging::hud::{pack, Hud, Layer, Layout};
+        use photo::hud::Msg as H;
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        let (temp, ctx, codex) = fake_ctx_with_codex();
+        let path = temp.path().join("test.ekpack");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = SimpleFileOptions::default();
+        zip.start_file("manifest.json", opts).unwrap();
+        zip.write_all(br#"{"version":1,"name":"Example","assets":[{"name":"Heart","file":"a.png","width":40},{"name":"Star","file":"b.png","width":15}]}"#).unwrap();
+        for file in ["a.png", "b.png"] {
+            zip.start_file(file, opts).unwrap();
+            let mut data = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(24, 16, image::Rgba([255, 0, 0, 255]))
+                .write_to(&mut data, image::ImageFormat::Png)
+                .unwrap();
+            zip.write_all(data.get_ref()).unwrap();
+        }
+        zip.finish().unwrap();
+        let root = &ctx.app.root;
+        pack::import(root, &path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let before = root.load_meta(PID).unwrap();
+        let base = before.current;
+        let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(before)));
+        let open = photo.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut photo, &ctx, open).await;
+        for edit in [
+            H::Place(false),
+            H::Move([0., 0.]),
+            H::PickAsset(1),
+            H::Place(true),
+            H::Place(false),
+            H::Move([1., 1.]),
+            H::Opacity(65),
+            H::Focus(Layer::Menu),
+            H::Hide(Layer::Menu),
+            H::Apply,
+        ] {
+            let task = photo.update(&ctx, photo::Msg::Hud(edit));
+            finish_hud(&mut photo, &ctx, task).await;
+        }
+        let saved = root.load_meta(PID).unwrap();
+        let frame = saved.versions.last().unwrap();
+        let spec: Hud = serde_json::from_value(frame.extra["ps5_overlay"].clone()).unwrap();
+        assert_eq!(frame.parent, Some(base));
+        assert_eq!(spec.layout, Layout::Stickers);
+        assert_eq!(spec.stickers.len(), 2);
+        assert_eq!(spec.stickers[0].asset.name, "Star");
+        assert_eq!(spec.stickers[0].position, [0., 0.]);
+        assert_eq!(spec.stickers[1].opacity, 65);
+        let (mut reopened, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let _ = reopened.update(&ctx, photo::Msg::Loaded(Ok(saved)));
+        let open = reopened.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut reopened, &ctx, open).await;
+        let remove = reopened.update(&ctx, photo::Msg::Hud(H::Hide(Layer::Sticker(0))));
+        finish_hud(&mut reopened, &ctx, remove).await;
+        let save = reopened.update(&ctx, photo::Msg::Hud(H::Apply));
+        finish_hud(&mut reopened, &ctx, save).await;
+        let last = root.load_meta(PID).unwrap().versions.pop().unwrap();
+        assert_eq!(last.parent, Some(base));
+        assert_eq!(
+            last.extra["ps5_overlay"]["stickers"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(codex.runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn hud_is_offline_and_reopens_from_the_clean_parent() {
         use ek_imaging::hud::{Button, Hud};
         use ekphrasis::providers::Provider;
