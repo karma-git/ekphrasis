@@ -162,11 +162,29 @@ impl Clip {
         let output = tempfile::Builder::new()
             .suffix(".mp4")
             .tempfile_in(dest.parent().ok_or_else(invalid)?)?;
-        // The single PNG repeats to the end of the video stream, including silent clips.
-        run(tool("ffmpeg")?.args(["-nostdin","-y","-i"]).arg(&self.path)
-            .arg("-i").arg(layer.path())
-            .args(["-filter_complex",&format!("[0:V:0]scale={w}:{h},setsar=1[base];[base][1:v]overlay=eof_action=repeat:format=auto,format=yuv420p[out]"),
-            "-map","[out]","-map","0:a:0?","-c:v","libx264","-crf","18","-fps_mode","vfr","-c:a","aac","-b:a","192k","-movflags","+faststart"])
+        // Like frame(), let FFmpeg autorotate before scaling. A queued frame in
+        // a multi-input graph can retain its display matrix on FFmpeg 7.1.
+        // Strip it after compositing so players never rotate the HUD again.
+        let filter = format!(
+            "[0:V:0]scale={w}:{h},setsar=1[base];\
+             [base][1:v]overlay=eof_action=repeat:format=auto,format=yuv420p,\
+             sidedata=mode=delete:type=DISPLAYMATRIX[out]"
+        );
+        run(tool("ffmpeg")?
+            .args(["-nostdin", "-y", "-i"])
+            .arg(&self.path)
+            .arg("-i")
+            .arg(layer.path())
+            .args([
+                "-filter_complex",
+                &filter,
+                "-map",
+                "[out]",
+                "-map",
+                "0:a:0?",
+            ])
+            .args(["-c:v", "libx264", "-crf", "18", "-fps_mode", "vfr"])
+            .args(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
             .arg(output.path()))?;
         if output.as_file().metadata()?.len() == 0 {
             return Err(invalid());
@@ -180,89 +198,116 @@ impl Clip {
 mod tests {
     use super::*;
     use ek_imaging::hud::{pack, Layout};
+    use std::fs;
 
     #[test]
     #[ignore = "requires FFmpeg, ffprobe and libx264"]
     fn export_with_and_without_audio() {
         let temp = ek_core::testing::test_root();
         let root = Root::new(temp.path());
-        let mut hud = Hud::new(["Test", "HUD", "Layer"]);
-        // Exercise the same path with an installed pack in local smoke tests.
+        let mut hud = Hud::new([""; 3]);
+        hud.layout = Layout::Stickers;
         if let Some(path) = std::env::var_os("EKPHRASIS_TEST_PACK") {
             let p = pack::import(&root, Path::new(&path)).unwrap();
-            hud.layout = Layout::Stickers;
             hud.stickers.push(pack::Sticker::new(&p, &p.assets[0]));
         }
+        let fixture = temp.path().join("test.ekpack");
+        fs::write(&fixture, crate::testing::test_pack()).unwrap();
+        let pack = pack::import(&root, &fixture).unwrap();
+        let mut sticker = pack::Sticker::new(&pack, &pack.assets[0]);
+        sticker.position = [1., 0.];
+        hud.stickers.push(sticker);
+
         for sound in [true, false] {
             let input = temp.path().join(format!("test clip {sound}.mp4"));
             let mut gen = Command::new("ffmpeg");
+            // A white square appears at the source's top left halfway through.
             gen.args([
-                "-v",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=black:s=320x240:r=24:d=1",
+                "-v", "error", "-f", "lavfi", "-i",
+                "color=black:s=320x240:r=24:d=1,drawbox=x=0:y=0:w=40:h=40:color=white:t=fill:enable='gte(t,0.5)'",
             ]);
             if sound {
-                gen.args([
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "anullsrc=r=44100:cl=stereo:d=1",
-                    "-c:a",
-                    "aac",
-                ]);
+                gen.args(["-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac"]);
             }
             run(gen.args(["-c:v", "libx264"]).arg(&input)).unwrap();
-            let input = if sound {
-                let rotated = temp.path().join("phone.mov");
-                run(Command::new("ffmpeg")
-                    .args(["-v", "error", "-display_rotation", "90", "-i"])
-                    .arg(input)
-                    .args(["-c", "copy"])
-                    .arg(&rotated))
-                .unwrap();
-                rotated
-            } else {
-                input
+            let rotated = temp.path().join(format!("phone-{sound}.mov"));
+            run(Command::new("ffmpeg")
+                .args(["-v", "error", "-display_rotation", "90", "-i"])
+                .arg(&input)
+                .args(["-c", "copy"])
+                .arg(&rotated))
+            .unwrap();
+            check_export(&root, &hud, input, (320, 240), sound);
+            check_export(&root, &hud, rotated, (240, 320), sound);
+        }
+    }
+
+    fn check_export(root: &Root, hud: &Hud, input: PathBuf, size: (u32, u32), sound: bool) {
+        let original = fs::read(&input).unwrap();
+        let clip = Clip::open(input.clone()).unwrap();
+        assert_eq!(clip.size, size);
+        let (w, h) = size;
+        let marker_y = if w < h { h - 20 } else { 20 };
+        let marker = (marker_y * w + 20) as usize;
+        for (seconds, white) in [(0., false), (23. / 24., true)] {
+            let frame = clip.frame(seconds).unwrap();
+            assert_eq!((frame.width, frame.height), size);
+            let iced::widget::image::Handle::Rgba { pixels, .. } = frame.handle else {
+                panic!("expected an RGBA preview")
             };
-            let clip = Clip::open(input.clone()).unwrap();
-            assert_eq!(clip.size, if sound { (240, 320) } else { (320, 240) });
-            let p = clip.frame(0.5).unwrap();
-            assert_eq!((p.width, p.height), clip.size);
-            assert!(clip.export(&root, &hud, &input).is_err());
-            let output = temp.path().join(format!("out-{sound}.mp4"));
-            clip.export(&root, &hud, &output).unwrap();
-            assert!(clip.export(&root, &hud, &output).is_err());
-            let out = Clip::open(output.clone()).unwrap();
-            assert_eq!(clip.size, out.size);
-            assert!((out.duration - 1.).abs() < 0.05);
-            let audio = run(tool("ffprobe")
-                .unwrap()
-                .args([
-                    "-select_streams",
-                    "a",
-                    "-show_entries",
-                    "stream=codec_name",
-                    "-of",
-                    "csv=p=0",
-                    "-i",
-                ])
-                .arg(&output))
-            .unwrap();
-            assert_eq!(
-                String::from_utf8_lossy(&audio).trim(),
-                if sound { "aac" } else { "" }
-            );
-            let frames = run(tool("ffmpeg").unwrap().arg("-i").arg(&output).args([
-                "-map", "0:v:0", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
-            ]))
-            .unwrap();
-            assert_eq!(frames.len(), 320 * 240 * 3 * 24);
-            assert!(frames
-                .chunks_exact(320 * 240 * 3)
-                .all(|frame| frame.iter().any(|&v| v > 100)));
+            assert_eq!(pixels[marker * 4] > 200, white);
+        }
+        assert!(clip.export(root, hud, &input).is_err());
+        let output = root.base().join(format!("out-{w}-{sound}.mp4"));
+        clip.export(root, hud, &output).unwrap();
+        assert!(clip.export(root, hud, &output).is_err());
+        assert_eq!(fs::read(&input).unwrap(), original);
+        let out = Clip::open(output.clone()).unwrap();
+        assert_eq!(out.size, size);
+        assert!((out.duration - 1.).abs() < 0.05);
+        let info = run(tool("ffprobe")
+            .unwrap()
+            .args([
+                "-show_entries",
+                "stream=codec_name,width,height:stream_side_data=rotation",
+                "-of",
+                "json",
+                "-i",
+            ])
+            .arg(&output))
+        .unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&info).unwrap();
+        let streams = data["streams"].as_array().unwrap();
+        let video = &streams[0];
+        assert_eq!(video["width"], w);
+        assert_eq!(video["height"], h);
+        assert_eq!(video["codec_name"], "h264");
+        assert!(video["side_data_list"]
+            .as_array()
+            .is_none_or(|list| list
+                .iter()
+                .all(|s| s["rotation"].as_i64().unwrap_or(0) == 0)));
+        assert_eq!(streams.len(), if sound { 2 } else { 1 });
+        if sound {
+            assert_eq!(streams[1]["codec_name"], "aac");
+        }
+
+        let raw = run(tool("ffmpeg").unwrap().arg("-i").arg(&output).args([
+            "-map", "0:v:0", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+        ]))
+        .unwrap();
+        let (frames, remainder) = raw.as_chunks::<{ 320 * 240 * 3 }>();
+        assert!(remainder.is_empty());
+        assert_eq!(frames.len(), 24);
+        for (i, frame) in frames.iter().enumerate() {
+            assert_eq!(frame[marker * 3] > 200, i >= 12, "source frame {i}");
+            // At 40% of the short side the red sticker covers 96 x 64 pixels.
+            let red = |x: u32, y: u32| {
+                let j = ((y * w + x) * 3) as usize;
+                frame[j] > 200 && frame[j + 1] < 50 && frame[j + 2] < 50
+            };
+            assert!(red(w - 4, 4) && red(w - 92, 60), "HUD frame {i}");
+            assert!(!red(w - 100, 4) && !red(w - 4, 68), "HUD bounds {i}");
         }
     }
 }

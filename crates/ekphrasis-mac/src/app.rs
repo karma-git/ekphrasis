@@ -1193,23 +1193,9 @@ mod tests {
     async fn local_pack_layers_survive_source_removal_and_reopening() {
         use ek_imaging::hud::{pack, Hud, Layer, Layout};
         use photo::hud::Msg as H;
-        use std::io::Write;
-        use zip::write::SimpleFileOptions;
         let (temp, ctx, codex) = fake_ctx_with_codex();
         let path = temp.path().join("test.ekpack");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        let opts = SimpleFileOptions::default();
-        zip.start_file("manifest.json", opts).unwrap();
-        zip.write_all(br#"{"version":1,"name":"Example","assets":[{"name":"Heart","file":"a.png","width":40},{"name":"Star","file":"b.png","width":15}]}"#).unwrap();
-        for file in ["a.png", "b.png"] {
-            zip.start_file(file, opts).unwrap();
-            let mut data = std::io::Cursor::new(Vec::new());
-            image::RgbaImage::from_pixel(24, 16, image::Rgba([255, 0, 0, 255]))
-                .write_to(&mut data, image::ImageFormat::Png)
-                .unwrap();
-            zip.write_all(data.get_ref()).unwrap();
-        }
-        zip.finish().unwrap();
+        std::fs::write(&path, crate::testing::test_pack()).unwrap();
         let root = &ctx.app.root;
         pack::import(root, &path).unwrap();
         std::fs::remove_file(path).unwrap();
