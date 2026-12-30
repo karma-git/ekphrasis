@@ -1,4 +1,6 @@
-//! Native pack picker. Opening a file installs it without changing the draft.
+//! Install local or downloaded packs without changing the draft.
+mod download;
+
 use super::{Arc, Ctx, Handle, Sticker, Task};
 use iced::widget::{button, column, image, pick_list, row, space, text};
 use iced::{Alignment, Element, Length};
@@ -6,7 +8,36 @@ use iced::{Alignment, Element, Length};
 use super::{blocking, pack, t, wrap, Editor, Layer, Message, Msg, Pack, Res, MAX_STICKERS};
 use crate::theme;
 
-pub(super) async fn import(root: ek_core::store::Root) -> Res<Option<Pack>> {
+pub(super) enum Install {
+    Loading,
+    Ready,
+    Importing(Arc<()>),
+    Downloading(Arc<()>),
+    Retry,
+}
+
+impl Install {
+    fn available(&self) -> bool {
+        matches!(self, Self::Ready | Self::Retry)
+    }
+
+    // A previous editor may finish a download after the user opens a new clip.
+    pub(super) fn finish(&mut self, key: &Arc<()>, failed: bool) -> bool {
+        match self {
+            Self::Importing(job) | Self::Downloading(job) if Arc::ptr_eq(key, job) => {
+                *self = if failed && matches!(self, Self::Downloading(_)) {
+                    Self::Retry
+                } else {
+                    Self::Ready
+                };
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+async fn import(root: ek_core::store::Root) -> Res<Option<Pack>> {
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title(t("Импорт набора", "Import overlay pack"))
         .add_filter("Ekphrasis", &["ekpack", "zip"])
@@ -40,6 +71,33 @@ fn picker(
 }
 
 impl Editor {
+    fn hud_pack_installed(&self) -> bool {
+        self.packs.iter().any(|p| p.id == download::SHA256)
+    }
+
+    pub(super) fn install_pack(&mut self, ctx: &Ctx, download: bool) -> Task<Message> {
+        if !self.install.available() || (download && self.hud_pack_installed()) {
+            return Task::none();
+        }
+        let root = ctx.app.root.clone();
+        let key = Arc::new(());
+        self.install = if download {
+            Install::Downloading(key.clone())
+        } else {
+            Install::Importing(key.clone())
+        };
+        Task::perform(
+            async move {
+                if download {
+                    download::download(root).await.map(Some)
+                } else {
+                    import(root).await
+                }
+            },
+            move |result| wrap(Msg::Imported(key, result)),
+        )
+    }
+
     pub(super) fn selection(&self) -> Option<Sticker> {
         let pack = self.packs.get(self.pack)?;
         Some(Sticker::new(pack, pack.assets.get(self.asset)?))
@@ -88,16 +146,30 @@ impl Editor {
         let mut panel = column![row![
             text(t("Наборы PNG", "PNG packs")).font(theme::STRONG),
             space::horizontal(),
-            button(text(if self.importing {
+            button(text(if matches!(self.install, Install::Importing(_)) {
                 t("Загрузка…", "Importing…")
             } else {
                 t("Импорт…", "Import…")
             }))
             .style(theme::secondary)
-            .on_press_maybe((!self.importing).then_some(wrap(Msg::Import)))
+            .on_press_maybe(self.install.available().then_some(wrap(Msg::Import)))
         ]
         .align_y(Alignment::Center)]
         .spacing(6);
+        if self.hud_pack_installed() {
+            panel = panel.push(text("Anna HUD pack installed").size(theme::SMALL));
+        } else {
+            let label = match self.install {
+                Install::Downloading(_) => "Downloading HUD pack…",
+                Install::Retry => "Retry HUD pack download",
+                _ => "Download HUD pack",
+            };
+            panel = panel.push(
+                button(text(label))
+                    .style(theme::secondary)
+                    .on_press_maybe(self.install.available().then_some(wrap(Msg::Download))),
+            );
+        }
         if let Some(pack) = self.packs.get(self.pack) {
             panel = panel
                 .push(picker(
@@ -151,5 +223,49 @@ impl Editor {
             );
         }
         panel.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{fake_ctx, test_pack};
+
+    #[tokio::test]
+    async fn picker_retries_and_ignores_duplicate_and_stale_requests() {
+        let (_temp, mut ctx) = fake_ctx();
+        ctx.app.root.offline = true;
+        let mut editor = Editor {
+            shown: Some(0),
+            ..Editor::default()
+        };
+        let update = |editor: &mut Editor, msg| editor.update(&ctx, msg, "video", 0, true);
+        assert_eq!(update(&mut editor, Msg::Download).units(), 0);
+        let _ = update(&mut editor, Msg::Packs("video".into(), 0, Ok(vec![])));
+        assert_eq!(update(&mut editor, Msg::Download).units(), 1);
+        let Install::Downloading(first) = &editor.install else {
+            panic!("expected an active download");
+        };
+        let first = first.clone();
+        assert_eq!(update(&mut editor, Msg::Download).units(), 0);
+        let _ = update(
+            &mut editor,
+            Msg::Imported(first.clone(), Err("offline".into())),
+        );
+        assert!(matches!(editor.install, Install::Retry));
+
+        assert_eq!(update(&mut editor, Msg::Download).units(), 1);
+        let _ = update(&mut editor, Msg::Imported(first, Err("stale".into())));
+        let Install::Downloading(second) = &editor.install else {
+            panic!("stale result cancelled the retry");
+        };
+        let second = second.clone();
+        let mut pack = pack::import_bytes(&ctx.app.root, &test_pack(), None).unwrap();
+        // Simulate the catalog ID of the published pack without shipping its artwork.
+        pack.id = download::SHA256.into();
+        let _ = update(&mut editor, Msg::Imported(second, Ok(Some(pack))));
+        assert!(editor.hud_pack_installed());
+        assert_eq!(update(&mut editor, Msg::Download).units(), 0);
+        assert!(editor.draft.stickers.is_empty());
     }
 }

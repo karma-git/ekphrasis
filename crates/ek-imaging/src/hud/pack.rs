@@ -169,15 +169,24 @@ pub fn import(root: &Root, path: &Path) -> Result<Pack> {
     }
     let mut bytes = Vec::new();
     file.take(MAX_ARCHIVE + 1).read_to_end(&mut bytes)?;
+    import_bytes(root, &bytes, None)
+}
+
+/// Local and downloaded packs share validation and atomic installation. Check
+/// a download's pinned content ID before even opening the ZIP.
+pub fn import_bytes(root: &Root, bytes: &[u8], expected_sha256: Option<&str>) -> Result<Pack> {
     if bytes.len() as u64 > MAX_ARCHIVE {
         return Err(bad("larger than 64 MiB"));
     }
     use std::fmt::Write as _;
     let mut id = String::with_capacity(64);
-    for byte in Sha256::digest(&bytes) {
+    for byte in Sha256::digest(bytes) {
         write!(id, "{byte:02x}").unwrap();
     }
-    let mut zip = ZipArchive::new(Cursor::new(&bytes)).map_err(bad)?;
+    if expected_sha256.is_some_and(|expected| expected != id) {
+        return Err(bad("downloaded HUD pack SHA-256 mismatch"));
+    }
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(bad)?;
     let pack = manifest(&mut zip, id)?;
     let mut budget = 128_000_000;
     for asset in &pack.assets {
@@ -187,7 +196,7 @@ pub fn import(root: &Root, path: &Path) -> Result<Pack> {
     fs::create_dir_all(&dir)?;
     let dest = dir.join(format!("{}.ekpack", pack.id));
     let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
-    tmp.write_all(&bytes)?;
+    tmp.write_all(bytes)?;
     if let Err(e) = tmp.persist_noclobber(&dest) {
         if e.error.kind() != std::io::ErrorKind::AlreadyExists
             || !dest.symlink_metadata()?.is_file()

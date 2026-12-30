@@ -30,9 +30,10 @@ type Layers = Vec<(Layer, Picture)>;
 #[derive(Debug, Clone)]
 pub enum Msg {
     Import,
+    Download,
     Thumbnail(Arc<Sticker>, Res<Handle>),
     Packs(String, u32, Res<Vec<Pack>>),
-    Imported(String, u32, Res<Option<Pack>>),
+    Imported(Arc<()>, Res<Option<Pack>>),
     PickPack(usize),
     PickAsset(usize),
     Place(bool),
@@ -76,7 +77,7 @@ pub struct Editor {
     packs: Vec<Pack>,
     pack: usize,
     asset: usize,
-    importing: bool,
+    install: packs::Install,
     loading: Option<Arc<Sticker>>,
     thumbnail: Option<Handle>,
     shown: Option<u32>,
@@ -99,7 +100,7 @@ impl Default for Editor {
             packs: vec![],
             pack: 0,
             asset: 0,
-            importing: false,
+            install: packs::Install::Loading,
             loading: None,
             thumbnail: None,
             shown: None,
@@ -311,7 +312,6 @@ impl Editor {
         let draft = &mut editor.draft;
         match msg {
             Msg::Packs(ref pid, source, _)
-            | Msg::Imported(ref pid, source, _)
             | Msg::Loaded(ref pid, source, _)
             | Msg::Saved(ref pid, source, _)
                 if pid != id || editor.shown != Some(source) =>
@@ -338,20 +338,26 @@ impl Editor {
                     Err(e) => Task::done(Message::error(e)),
                 };
             }
-            Msg::Packs(_, _, result) => match result {
-                Ok(packs) => {
-                    for p in packs {
-                        if !editor.packs.iter().any(|a| a.id == p.id) {
-                            editor.packs.push(p)
-                        }
-                    }
-                    editor.sync_picker();
-                    return editor.preview(ctx);
+            Msg::Packs(_, _, result) => {
+                if matches!(editor.install, packs::Install::Loading) {
+                    editor.install = packs::Install::Ready;
                 }
-                Err(e) => return Task::done(Message::error(e)),
-            },
-            Msg::Imported(_, _, result) => {
-                editor.importing = false;
+                let packs = match result {
+                    Ok(packs) => packs,
+                    Err(e) => return Task::done(Message::error(e)),
+                };
+                for p in packs {
+                    if !editor.packs.iter().any(|a| a.id == p.id) {
+                        editor.packs.push(p)
+                    }
+                }
+                editor.sync_picker();
+                return editor.preview(ctx);
+            }
+            Msg::Imported(key, result) => {
+                if !editor.install.finish(&key, result.is_err()) {
+                    return Task::none();
+                }
                 let pack = match result {
                     Err(e) => return Task::done(Message::error(e)),
                     Ok(None) => return Task::none(),
@@ -423,12 +429,8 @@ impl Editor {
                 };
             }
             _ if editor.saving || !active => return Task::none(),
-            Msg::Import if !editor.importing => {
-                editor.importing = true;
-                let pid = id.to_owned();
-                return Task::perform(packs::import(ctx.app.root.clone()), move |r| {
-                    wrap(Msg::Imported(pid, n, r))
-                });
+            Msg::Import | Msg::Download => {
+                return editor.install_pack(ctx, matches!(msg, Msg::Download));
             }
             Msg::PickPack(i) if i < editor.packs.len() => {
                 editor.pack = i;

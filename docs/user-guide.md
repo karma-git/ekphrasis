@@ -109,11 +109,20 @@ work locally, even with all AI providers switched off.
   them. **Transparent PNG** saves the selected layer on its own. When both
   are visible this button reads **Prompts PNG** or **Characters PNG**.
 
-### Import a local overlay pack
+### Install and use a HUD pack
 
-In **PS5 → PNG packs → Import**, choose an `.ekpack` file or a ZIP with
-the same structure. Select the pack and a graphic, check its thumbnail and
-choose **+ Layer**. The first imported layer hides the untouched default
+Open **PNG packs** in the photo's **PS5** tab or in **Video HUD**.
+
+- Choose **Download HUD pack** to get Anna's 79 PNGs (about 9 MB).
+  Ekphrasis contacts `media.andrewhorbach.com` only when you start or
+  retry the download. It sends no photos or clips. The app checks the
+  archive size and SHA-256 before installation. If the download fails,
+  choose **Retry HUD pack download**.
+- Choose **Import…** to install a local `.ekpack` or a ZIP with the same
+  structure. Both editors can use installed packs offline.
+
+Select the pack and a graphic, check its thumbnail and choose **+ Layer**.
+The first imported layer hides the untouched default
 prompts. Use **+ Prompts** to add them back. Choose **Replace** to swap the
 selected graphic while keeping its placement, scale and opacity.
 
@@ -161,6 +170,29 @@ the following UTF-8 manifest.
   and 8192 pixels per side. The total limit is 128 million pixels and
   64 MiB both compressed and uncompressed. The manifest limit is 128 KiB.
   Use stored or deflated ZIP entries.
+
+## Add a HUD to a video
+
+Video HUD needs `ffmpeg` and `ffprobe` on your `PATH`, with the `libx264`
+encoder available to FFmpeg. Photo editing works without these tools.
+
+- On macOS with Homebrew, run `brew install ffmpeg`.
+- On Linux, install FFmpeg through your package manager. On Ubuntu or
+  Debian, run `sudo apt install ffmpeg`.
+
+Run `ffprobe -version` and `ffmpeg -hide_banner -encoders | grep libx264`
+to check the installation, then restart Ekphrasis.
+
+1. In **Gallery**, choose **Video HUD…** and open a local MP4, MOV, M4V,
+   MKV or WebM clip up to 4K. The clip stays outside the photo library.
+2. Move the **Frame** slider and release it to preview another moment.
+   Use **PNG packs** or the built-in prompts, drag the layers into place
+   and adjust size and opacity. The same layout appears throughout the clip.
+3. Choose **Export MP4…** and give the output a new name. The app writes
+   H.264 video in the preview orientation and encodes the first audio track
+   as AAC if present. Silent clips stay silent. Export leaves the source
+   unchanged. Export before leaving the editor because video drafts are
+   not saved as photo versions.
 
 ## Local tools
 
