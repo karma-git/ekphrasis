@@ -1,0 +1,32 @@
+version: '3'
+
+tasks:
+  lint:
+    desc: Check formatting, Clippy and Markdown links
+    cmds:
+      - pre-commit run lint --all-files
+
+  test:
+    desc: Run the workspace suite with disposable libraries
+    cmds:
+      - pre-commit run test --hook-stage manual --all-files
+
+  build:
+    desc: Build the desktop app and CLI with the locked Rust dependencies
+    cmds:
+      - cargo build --workspace --locked
+
+  release:
+    desc: Build, package and verify local installers without publishing
+    preconditions:
+      - sh: 'test "{{OS}}/{{ARCH}}" = linux/amd64 || test "{{OS}}/{{ARCH}}" = darwin/arm64'
+        msg: Packaging requires Linux x86-64 or macOS on Apple Silicon.
+    cmds:
+      - cmd: cargo build --release --locked -p lumo -p lumo-gui
+        platforms: [linux]
+      - cmd: bash scripts/release/linux.sh
+        platforms: [linux]
+      - cmd: bash scripts/bundle-mac.sh
+        platforms: [darwin]
+      - cmd: bash scripts/release/package.sh
+        platforms: [darwin]

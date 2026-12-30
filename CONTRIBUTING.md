@@ -6,27 +6,34 @@ redistributable images for reproductions.
 
 ## Development
 
-Clone the repository and work on a feature branch. The workspace is at the repository root.
-Rust stable, rustfmt, and Clippy are selected by `rust-toolchain.toml`. The whole
-workspace includes a macOS-specific GUI; use macOS for the full check set.
+Clone the repository and work on a feature branch. Use rustup with the
+toolchain in `rust-toolchain.toml`, Python 3.10+, [Task](https://taskfile.dev/)
+3.54.0 and pre-commit 4.7.0. Linux and macOS both support the workspace
+checks. See [platform requirements](docs/installation.md#build-requirements).
+
+Run the following at the repository root, using an active Python virtual
+environment if needed. Install Git hooks only in a checkout you trust.
 
 ```sh
-export KIROCREW_SCRATCH="$(mktemp -d /tmp/lumo-tests.XXXXXX)"
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+python3 -m pip install pre-commit==4.7.0
+pre-commit install
+task --list
+task lint
+task test
+task build
 ```
 
-`KIROCREW_SCRATCH` is the existing test-isolation variable, retained for compatibility.
-Tests refuse to create their photo/style roots without it. Never point it at a real
-library. Most Codex and model operations are stubbed; ignored model smoke tests need
-explicit local weights and are not part of the default suite.
+Local commits run the lint hook. CI runs both hooks through the same Task
+commands. The lint hook checks formatting, Clippy and Markdown links. The
+manual test hook runs the full workspace suite in disposable libraries with
+provider settings and keys cleared. It sets `KIROCREW_SCRATCH` for the
+existing test helpers and removes its temporary folder on exit. Never use a
+real library for a scratch directory. Ignored model and performance tests
+require a separate, explicit run.
 
-Check documentation from the repository root:
-
-```sh
-python3 scripts/check_docs.py
-```
+`task build` produces `target/debug/lumo` and `target/debug/lumo-gui`.
+`task release` builds and verifies the local installers without publishing.
+See the [release checklist](docs/public-release.md) for system dependencies.
 
 For GUI checks, build with `bash scripts/bundle-mac.sh`. Use
 `LUMO_GUI_PROFILE` for an isolated settings/cache/log profile and a disposable

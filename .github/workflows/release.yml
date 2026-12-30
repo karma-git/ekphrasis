@@ -5,6 +5,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - '.github/actions/setup-task/**'
+      - 'Taskfile.yml'
+      - 'rust-toolchain.toml'
+      - 'crates/lumo-gui/assets/**'
       - 'scripts/bundle-mac.sh'
       - 'scripts/release/**'
   push:
@@ -18,12 +22,12 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal
+      - uses: ./.github/actions/setup-task
       # Only PR iterations reuse compilation output. Tag builds start clean.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'pull_request'
         id: cache
         with:
@@ -31,21 +35,19 @@ jobs:
             target/release
             target/aarch64-apple-darwin/release
           key: mac-pr-${{ github.event.number }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - name: Build and verify signed app and renderer
+      - name: Build, sign and verify the Mac app, CLI and packages
         id: bundle
         env:
           CARGO_BUILD_JOBS: "3"
-        run: bash scripts/bundle-mac.sh
-      - uses: actions/cache/save@v4
+        run: task release
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'pull_request' && steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
             target/release
             target/aarch64-apple-darwin/release
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Package Apple Silicon app and standalone CLI
-        run: bash scripts/release/package.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-arm64
           path: target/distribution/
@@ -55,7 +57,7 @@ jobs:
         if: "!cancelled() && github.event_name != 'push' && steps.bundle.outcome == 'success'"
         timeout-minutes: 4
         run: python3 scripts/release/screenshots.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled() && steps.capture.outcome == 'success'"
         with:
           name: screenshots
@@ -70,25 +72,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal
+      - uses: ./.github/actions/setup-task
       - name: Install packaging and virtual display dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dpkg-dev desktop-file-utils xvfb xauth \
             libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 fonts-dejavu-core
-      - name: Build the Linux app and CLI
-        run: cargo build --release --locked -p lumo-gui -p lumo
-      - name: Package, extract and run the CLI and desktop app
-        run: bash scripts/release/linux.sh
-      - uses: actions/upload-artifact@v4
+      - name: Build, package, extract and run the CLI and desktop app
+        run: task release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-x86_64
           path: target/distribution/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'push'
         with:
           name: linux-screenshots
@@ -102,11 +102,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-arm64
           path: mac
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-x86_64
           path: linux

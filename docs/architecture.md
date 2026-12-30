@@ -7,13 +7,15 @@ share local services. Older Python and web implementations exist only in Git his
 Cargo.toml
 Cargo.lock
 rust-toolchain.toml
+Taskfile.yml             # local and CI commands
+.pre-commit-config.yaml  # shared lint and test hooks
 crates/                  # each package has its own Cargo.toml and src/
 tests/fixtures/          # shared test data
 scripts/                 # bundle and documentation checks
 site/                    # Quartz user documentation
 ```
 
-Run Cargo commands directly from the repository root.
+Run [development tasks](../CONTRIBUTING.md#development) or Cargo from the repository root.
 
 | Crate | Responsibility |
 | --- | --- |

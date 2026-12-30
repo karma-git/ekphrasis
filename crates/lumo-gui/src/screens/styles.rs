@@ -279,7 +279,9 @@ mod tests {
     use super::*;
     use crate::testing::{fake_ctx, PID};
 
-    #[tokio::test(flavor = "multi_thread")]
+    // Keep the spawned compiler queued until the first await so the
+    // intermediate label cannot race with a fast fake provider.
+    #[tokio::test]
     async fn created_styles_compile_to_ready() {
         let (_t, ctx) = fake_ctx();
         let style = ctx

@@ -99,6 +99,12 @@ open target/bundle/Lumo.app
 Choose a separate library folder for your photos. See [installation](docs/installation.md)
 for signing, dependency checks, and troubleshooting.
 
+## Development
+
+With [Task and pre-commit installed](CONTRIBUTING.md#development), run
+`task lint`, `task test` and `task build`. Use `task release` to build and
+verify local packages. See [Contributing](CONTRIBUTING.md) for test isolation.
+
 ## Documentation
 
 The [user documentation site](https://karma-git.github.io/lumo/) covers
