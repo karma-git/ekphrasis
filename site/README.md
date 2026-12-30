@@ -1,7 +1,7 @@
 # User documentation site
 
 Quartz v4.5.2 and plain Markdown, matching the stack used in `karma-git/greek`.
-The publication target is <https://karma-git.github.io/ekphrasis/> on GitHub Pages.
+The publication target is <https://karma-git.github.io/lumo/> on GitHub Pages.
 This file is contributor documentation and is **not** included in the site.
 
 ## Content boundary
@@ -33,7 +33,7 @@ bash site/build.sh
 The build clones the pinned Quartz tag into ignored `.quartz/`, installs its locked
 npm dependencies, applies our configuration/layout, and emits ignored `public/`.
 The build replaces `.quartz/` and `.content/`; do not keep manual edits there.
-The project-site base URL includes `/ekphrasis` for canonical URLs and sitemap links.
+The project-site base URL includes `/lumo` for canonical URLs and sitemap links.
 
 ## GitHub Pages
 

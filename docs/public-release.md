@@ -5,7 +5,7 @@ history, publish a binary, or merge its own pull request.
 
 ## Audit snapshot — 2026-11-30
 
-- Repository: `karma-git/ekphrasis`, private, default branch `main`.
+- Repository: `karma-git/lumo`, private, default branch `main`.
 - Base revision: `290f43cd7c2ae1e365f1cf52d5cbeeab483eddc4`.
 - The owner selected MIT for project-authored code and documentation. A root license
   is included; external weights/dependencies keep their upstream terms.
@@ -51,13 +51,13 @@ reported an upstream future-compatibility warning for `block` 0.1.6.
 ## Before distributing a Mac binary
 
 - [ ] Run `bash scripts/bundle-mac.sh` on macOS/Apple Silicon. Check both
-  `ekphrasis-mac` and `ekphrasis` in `Contents/MacOS` and verify the signature
-  with `codesign --verify --deep --strict target/bundle/Ekphrasis.app`.
+  `lumo-gui` and `lumo` in `Contents/MacOS` and verify the signature
+  with `codesign --verify --deep --strict target/bundle/Lumo.app`.
 - [ ] Move the bundle to a folder containing spaces on a clean machine with Codex
-  configured and no standalone Ekphrasis CLI. Launch with a disposable library
-  and isolated `EKPHRASIS_GUI_PROFILE`. Check that Settings → Environment shows
+  configured and no standalone Lumo CLI. Launch with a disposable library
+  and isolated `LUMO_GUI_PROFILE`. Check that Settings → Environment shows
   the moved renderer path. Run a precise edit and compile a script style,
-  verifying that both use the bundled `ekphrasis style-render` command.
+  verifying that both use the bundled `lumo style-render` command.
 - [ ] Review dependency and native-runtime license notices for the locked graph;
   include required license texts in the distributed artifact.
 - [ ] Keep downloaded model weights out of the artifact unless their exact
@@ -99,7 +99,7 @@ From the repository root, with Gitleaks installed separately:
 python3 scripts/check_docs.py
 git diff --check
 gitleaks git --redact --log-opts=--all .
-export KIROCREW_SCRATCH="$(mktemp -d /tmp/ekphrasis-tests.XXXXXX)"
+export KIROCREW_SCRATCH="$(mktemp -d /tmp/lumo-tests.XXXXXX)"
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked

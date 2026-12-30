@@ -1,4 +1,4 @@
-"""Build a reproducible local .ekpack from a directory of transparent PNGs."""
+"""Build a reproducible local .lumopack from a directory of transparent PNGs."""
 import argparse
 import io
 import json

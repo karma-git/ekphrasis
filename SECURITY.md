@@ -1,6 +1,6 @@
 # Security
 
-Ekphrasis is experimental local software. Only the latest default-branch revision
+Lumo is experimental local software. Only the latest default-branch revision
 is maintained; there is no supported stable release series yet.
 
 Please report suspected vulnerabilities privately through the repository's GitHub

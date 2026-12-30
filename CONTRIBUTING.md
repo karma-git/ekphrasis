@@ -11,7 +11,7 @@ Rust stable, rustfmt, and Clippy are selected by `rust-toolchain.toml`. The whol
 workspace includes a macOS-specific GUI; use macOS for the full check set.
 
 ```sh
-export KIROCREW_SCRATCH="$(mktemp -d /tmp/ekphrasis-tests.XXXXXX)"
+export KIROCREW_SCRATCH="$(mktemp -d /tmp/lumo-tests.XXXXXX)"
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
@@ -29,10 +29,10 @@ python3 scripts/check_docs.py
 ```
 
 For GUI checks, build with `bash scripts/bundle-mac.sh`. Use
-`EKPHRASIS_GUI_PROFILE` for an isolated settings/cache/log profile and a disposable
-library. `EKPHRASIS_GUI_SHOTS` points to a screenshot output directory; the app walks
-its main screens, saves PNGs, and exits. `EKPHRASIS_GUI_THEME=light|dark` overrides the
-system theme. `EKPHRASIS_LOG` controls the tracing filter.
+`LUMO_GUI_PROFILE` for an isolated settings/cache/log profile and a disposable
+library. `LUMO_GUI_SHOTS` points to a screenshot output directory; the app walks
+its main screens, saves PNGs, and exits. `LUMO_GUI_THEME=light|dark` overrides the
+system theme. `LUMO_LOG` controls the tracing filter.
 
 ## Pull requests
 

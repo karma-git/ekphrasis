@@ -80,7 +80,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends dpkg-dev desktop-file-utils xvfb xauth \
             libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 fonts-dejavu-core
       - name: Build the Linux app and CLI
-        run: cargo build --release --locked -p ekphrasis-mac -p ekphrasis
+        run: cargo build --release --locked -p lumo-gui -p lumo
       - name: Package, extract and run the CLI and desktop app
         run: bash scripts/release/linux.sh
       - uses: actions/upload-artifact@v4
@@ -118,6 +118,6 @@ jobs:
           cat mac/SHA256SUMS linux/SHA256SUMS > SHA256SUMS
           sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --title "Ekphrasis $GITHUB_REF_NAME" \
+            --draft --verify-tag --title "Lumo $GITHUB_REF_NAME" \
             --notes "Linux x86-64 and Apple Silicon macOS 13+. Mac builds are ad-hoc signed. Review installation and checksum instructions before opening." \
             ./*.dmg ./*.deb ./*.tar.gz SHA256SUMS

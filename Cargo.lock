@@ -1232,155 +1232,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
-name = "ek-codex"
-version = "0.1.0"
-dependencies = [
- "ek-core",
- "image",
- "libc",
- "serde_json",
- "shlex",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "ek-core"
-version = "0.1.0"
-dependencies = [
- "fs2",
- "image",
- "kamadak-exif",
- "moxcms",
- "same-file",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "ek-imaging"
-version = "0.1.0"
-dependencies = [
- "ab_glyph",
- "ek-core",
- "font8x8",
- "image",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tiny-skia",
- "webp",
- "zip",
-]
-
-[[package]]
-name = "ek-masks"
-version = "0.1.0"
-dependencies = [
- "ek-codex",
- "ek-core",
- "ek-imaging",
- "fs2",
- "image",
- "ort",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "ureq",
-]
-
-[[package]]
-name = "ek-styles"
-version = "0.1.0"
-dependencies = [
- "ek-codex",
- "ek-core",
- "ek-imaging",
- "fs2",
- "image",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "ekphrasis"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "assert_cmd",
- "base64 0.23.1",
- "clap",
- "ek-codex",
- "ek-core",
- "ek-imaging",
- "ek-masks",
- "ek-styles",
- "image",
- "libc",
- "reqwest",
- "rmcp",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "which",
-]
-
-[[package]]
-name = "ekphrasis-mac"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "block2 0.6.2",
- "core-foundation 0.9.4",
- "core-graphics",
- "dark-light",
- "directories",
- "ek-codex",
- "ek-core",
- "ek-imaging",
- "ek-masks",
- "ek-styles",
- "ekphrasis",
- "foreign-types 0.5.0",
- "fs2",
- "iced",
- "iced_runtime",
- "image",
- "lru 0.19.0",
- "muda",
- "notify",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "reqwest",
- "rfd",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "which",
- "zip",
-]
-
-[[package]]
 name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3073,6 +2924,155 @@ name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+
+[[package]]
+name = "lumo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assert_cmd",
+ "base64 0.23.1",
+ "clap",
+ "image",
+ "libc",
+ "lumo-codex",
+ "lumo-core",
+ "lumo-imaging",
+ "lumo-masks",
+ "lumo-styles",
+ "reqwest",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "which",
+]
+
+[[package]]
+name = "lumo-codex"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "lumo-core",
+ "serde_json",
+ "shlex",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "lumo-core"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "image",
+ "kamadak-exif",
+ "moxcms",
+ "same-file",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "lumo-gui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "core-foundation 0.9.4",
+ "core-graphics",
+ "dark-light",
+ "directories",
+ "foreign-types 0.5.0",
+ "fs2",
+ "iced",
+ "iced_runtime",
+ "image",
+ "lru 0.19.0",
+ "lumo",
+ "lumo-codex",
+ "lumo-core",
+ "lumo-imaging",
+ "lumo-masks",
+ "lumo-styles",
+ "muda",
+ "notify",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "reqwest",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "which",
+ "zip",
+]
+
+[[package]]
+name = "lumo-imaging"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "font8x8",
+ "image",
+ "lumo-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tiny-skia",
+ "webp",
+ "zip",
+]
+
+[[package]]
+name = "lumo-masks"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "image",
+ "lumo-codex",
+ "lumo-core",
+ "lumo-imaging",
+ "ort",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "ureq",
+]
+
+[[package]]
+name = "lumo-styles"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "image",
+ "lumo-codex",
+ "lumo-core",
+ "lumo-imaging",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-util",
+]
 
 [[package]]
 name = "lyon"

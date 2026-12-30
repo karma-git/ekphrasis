@@ -25,9 +25,9 @@ so other images can still import.
 
 The usual import keeps a working copy in the library. To leave originals in
 their shoot folders, choose **Reference files…** in Gallery or run
-`ekphrasis photos import --reference /path/to/frame.jpg`. Keep that drive
+`lumo photos import --reference /path/to/frame.jpg`. Keep that drive
 available. If the file moves, choose **Relink** on its gallery card or run
-`ekphrasis photos relink PHOTO_ID /new/path/to/frame.jpg`. Relinking checks the
+`lumo photos relink PHOTO_ID /new/path/to/frame.jpg`. Relinking checks the
 file size and SHA-256, so a different photo cannot silently replace the base of
 an edit. Import changed files as new photos. Saved edits remain available when
 the original is offline. Removing a reference from the library leaves its
@@ -46,7 +46,7 @@ filter by **Picked** and choose **Select all**. Keep each draft to 20 photos or 
 ## Import a LUT
 
 Choose **Styles → Import LUT (.cube)…** or run
-`ekphrasis styles import-lut /path/to/film.cube`. A validated copy becomes a
+`lumo styles import-lut /path/to/film.cube`. A validated copy becomes a
 ready local style named after the file. The CLI accepts `--name` for a custom
 name. The LUT should use a 3D grid of 2 to 256 samples per axis and a normalized
 0–1 input domain. Apply it in the gallery without Codex or a compilation step.
@@ -75,7 +75,7 @@ Choose **Custom prompt** to clear the field for a regular edit. To change the
 default for future photos, select a preset or **Custom prompt** in
 **Settings → Editor → When opening a photo**.
 
-For regular edits, describe the change and start the edit. By default Ekphrasis runs Codex
+For regular edits, describe the change and start the edit. By default Lumo runs Codex
 as a subprocess and displays its event log. Codex can generate an image or write a
 recipe that the Rust renderer executes for precise adjustments. A completed result
 becomes a new version. Keep the app open until the job finishes.
@@ -114,12 +114,12 @@ work locally, even with all AI providers switched off.
 Open **PNG packs** in the photo's **PS5** tab or in **Video HUD**.
 
 - Choose **Download HUD pack** to get Anna's 79 PNGs (about 9 MB).
-  Ekphrasis contacts `media.andrewhorbach.com` only when you start or
+  Lumo contacts `media.andrewhorbach.com` only when you start or
   retry the download. It sends no photos or clips. The app checks the
   archive size and SHA-256 before installation. If the download fails,
   choose **Retry HUD pack download**.
-- Choose **Import…** to install a local `.ekpack` or a ZIP with the same
-  structure. Both editors can use installed packs offline.
+- Choose **Import…** to install a local `.lumopack`, a legacy `.ekpack` or a ZIP
+  with the same structure. Both editors can use installed packs offline.
 
 Select the pack and a graphic, check its thumbnail and choose **+ Layer**.
 The first imported layer hides the untouched default
@@ -142,12 +142,12 @@ From a source checkout, use Python 3 to package a directory of transparent
 PNGs. The output path must be new.
 
 ```sh
-python3 scripts/pack_overlays.py ./graphics my-graphics.ekpack --name "My graphics"
-cargo run --locked -p ek-imaging --example check_pack -- my-graphics.ekpack
+python3 scripts/pack_overlays.py ./graphics my-graphics.lumopack --name "My graphics"
+cargo run --locked -p lumo-imaging --example check_pack -- my-graphics.lumopack
 ```
 
 The optional second command validates and renders each graphic in a temporary
-library. An `.ekpack` is a ZIP containing only `manifest.json` and the PNGs
+library. A `.lumopack` file is a ZIP containing only `manifest.json` and the PNGs
 listed in it, all at the top level. For example, include `heart.png` and
 the following UTF-8 manifest.
 
@@ -181,7 +181,7 @@ encoder available to FFmpeg. Photo editing works without these tools.
   Debian, run `sudo apt install ffmpeg`.
 
 Run `ffprobe -version` and `ffmpeg -hide_banner -encoders | grep libx264`
-to check the installation, then restart Ekphrasis.
+to check the installation, then restart Lumo.
 
 1. In **Gallery**, choose **Video HUD…** and open a local MP4, MOV, M4V,
    MKV or WebM clip up to 4K. The clip stays outside the photo library.

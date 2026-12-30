@@ -1,19 +1,18 @@
 ---
-title: Ekphrasis
+title: Photo editor guide
 ---
 
-Turn photo edits described in words into a repeatable style for your entire photo series.
+Lumo is a native photo editor for Linux and macOS. Describe a change,
+refine it with local tools and save the result as a style for your next
+photos. Use the same tools from the command line or an MCP client.
 
-Ekphrasis is a photo editor with a native Linux and macOS app, a command-line interface, and an
-MCP connection for AI assistants. Describe a change, refine it with local tools,
-and save the result as a style for your next photos.
-
-[Download a pre-release](https://github.com/karma-git/ekphrasis/releases).
+[Download a pre-release](https://github.com/karma-git/lumo/releases).
 Follow the installation and checksum guide for
 [[installation#download-for-linux|Linux x86-64]] or
 [[installation#download-for-apple-silicon|Apple Silicon]].
+If you have an older build, see [[installation#upgrading-to-lumo|Upgrading to Lumo]].
 
-![The Mac editor with a launch photo and four versions](screens/photo.png)
+![Lumo showing a rocket launch and four versions of the photo](screens/photo.png)
 
 The thumbnails show two branches from the original **v0**. The color edit
 **v1** and monochrome **v2** share the same starting point. Selecting **v1**
@@ -21,7 +20,7 @@ and adding a vignette creates **v3** while keeping both earlier edits.
 
 ## Start here
 
-1. [[installation|Install Ekphrasis]] and choose a folder for your photo library.
+1. [[installation|Install Lumo]] and choose a folder for your photo library.
 2. [[user-guide|Import and edit a photo]], using words or local tools.
 3. [[user-guide#presets-styles-batches|Save a style and apply it to a series]].
 4. [[user-guide#export-and-instagram-drafts|Export your photos or an Instagram draft]].
@@ -61,7 +60,7 @@ a remote service in [[cli#ai-providers|provider settings]]. Review
 
 ## Current limits
 
-Ekphrasis is experimental. Linux packages target Ubuntu 24.04 x86-64 and
+Lumo is experimental. Linux packages target Ubuntu 24.04 x86-64 and
 compatible systems. The Mac app requires Apple Silicon and macOS 13+. It has
 an ad-hoc signature and lacks Apple notarization. Individual jobs
 stop when you quit. Interrupted style batches can resume from **Styles → Batches**.

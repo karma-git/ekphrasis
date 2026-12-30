@@ -4,6 +4,7 @@ styles/
 /batches/
 models/
 /overlay-packs/
+*.lumopack
 *.ekpack
 _fill/
 

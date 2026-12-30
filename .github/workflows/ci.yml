@@ -49,5 +49,5 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         env:
-          KIROCREW_SCRATCH: ${{ runner.temp }}/ekphrasis-tests
+          KIROCREW_SCRATCH: ${{ runner.temp }}/lumo-tests
         run: cargo test --workspace --locked

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 
-def probe(agy, ekphrasis, scratch):
+def probe(agy, lumo, scratch):
     home = scratch / "home"
     home.mkdir()
     # Do not forward API keys or personal CLI configuration to either process.
@@ -42,9 +42,9 @@ def probe(agy, ekphrasis, scratch):
     # Tee just the disposable server's traffic. The CLI's own stderr can contain OAuth URLs.
     incoming, outgoing = scratch / "requests", scratch / "replies"
     relay = 'tee "$1" | "$2" --root "$3" mcp | tee "$4"'
-    run("mcp", "add", "--type", "stdio", "ekphrasis", "--", "/bin/sh", "-c",
-        relay, "probe", incoming, ekphrasis, scratch / "test library", outgoing)
-    if "ekphrasis" not in run("mcp", "list"):
+    run("mcp", "add", "--type", "stdio", "lumo", "--", "/bin/sh", "-c",
+        relay, "probe", incoming, lumo, scratch / "test library", outgoing)
+    if "lumo" not in run("mcp", "list"):
         raise SystemExit("Antigravity did not register the server")
 
     # This version discovers servers before rejecting the interactive-only /mcp panel.
@@ -75,10 +75,10 @@ def probe(agy, ekphrasis, scratch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("agy", type=Path, help="path to the standalone Antigravity CLI 1.5.31")
-    parser.add_argument("ekphrasis", type=Path, help="path to the built Ekphrasis CLI")
+    parser.add_argument("lumo", type=Path, help="path to the built Lumo CLI")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="ekphrasis discovery ") as directory:
-        probe(args.agy.resolve(strict=True), args.ekphrasis.resolve(strict=True),
+    with tempfile.TemporaryDirectory(prefix="lumo discovery ") as directory:
+        probe(args.agy.resolve(strict=True), args.lumo.resolve(strict=True),
               Path(directory).resolve())
 
 

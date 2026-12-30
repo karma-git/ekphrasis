@@ -1,6 +1,6 @@
 # MCP reference
 
-Run `ekphrasis --root /absolute/path/to/library mcp` as a stdio server. Use an
+Run `lumo --root /absolute/path/to/library mcp` as a stdio server. Use an
 absolute binary path in your MCP client's configuration. The server exposes the
 same local services as the editor; it is not an HTTP server.
 
@@ -10,18 +10,18 @@ Run one of these commands with the installed binary and your library path.
 Each prints a configuration without changing the client or opening the library.
 
 ```sh
-ekphrasis --root "/absolute/path/to/library" mcp config claude-code
-ekphrasis --root "/absolute/path/to/library" mcp config cursor
-ekphrasis --root "/absolute/path/to/library" mcp config codex
-ekphrasis --root "/absolute/path/to/library" mcp config antigravity
+lumo --root "/absolute/path/to/library" mcp config claude-code
+lumo --root "/absolute/path/to/library" mcp config cursor
+lumo --root "/absolute/path/to/library" mcp config codex
+lumo --root "/absolute/path/to/library" mcp config antigravity
 ```
 
 Merge the resulting `mcpServers` entry into the client's JSON configuration. For
-Codex, copy the printed `[mcp_servers.ekphrasis]` table into `~/.codex/config.toml`.
+Codex, copy the printed `[mcp_servers.lumo]` table into `~/.codex/config.toml`.
 Restart or reload the MCP connection after changing paths. The executable path
 and the library are absolute, so paths containing spaces work without a shell.
 
-For a workflow guide, see the [agent skill](../skills/ekphrasis/SKILL.md) and
+For a workflow guide, see the [agent skill](../skills/lumo/SKILL.md) and
 [agent reference](../llms.txt).
 
 ## Tools
@@ -52,7 +52,7 @@ For a workflow guide, see the [agent skill](../skills/ekphrasis/SKILL.md) and
 | `job_status` | Poll status and recent log | `job_id` |
 
 Optional arguments and their schemas are returned by MCP tool discovery and defined
-in [`mcp.rs`](../crates/ekphrasis/src/mcp.rs). Editing tools can select a base
+in [`mcp.rs`](../crates/lumo/src/mcp.rs). Editing tools can select a base
 version with `from`; export uses `version`. Export refuses paths inside the library
 and refuses symlink targets. Existing files require explicit `overwrite: true`.
 By default `export_photo` includes imported EXIF, which can contain GPS data.

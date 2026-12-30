@@ -1,6 +1,6 @@
 # Third-party notices
 
-The [MIT license](LICENSE) covers Ekphrasis-authored material. It does not replace
+The [MIT license](LICENSE) covers Lumo-authored material. It does not replace
 licenses for dependencies, downloaded model weights, or user-provided images/LUTs.
 
 ## Rust dependencies
@@ -27,7 +27,7 @@ Retain any required notices if copying or adapting upstream code in future chang
 ## Downloaded models
 
 Weights are downloaded on demand and are excluded from Git. The source URLs are
-implemented in [`models.rs`](crates/ek-masks/src/models.rs).
+implemented in [`models.rs`](crates/lumo-masks/src/models.rs).
 
 | File | Purpose | Upstream |
 | --- | --- | --- |
@@ -46,15 +46,15 @@ its LaMa conversion as Apache-2.0. Models are not bundled in this source release
 The PS5 photo overlay embeds the unmodified Open Sans Condensed Bold typeface
 from the Debian `fonts-open-sans` package. Digitized data copyright (c) 2010–2011,
 Google Corporation. The font is distributed under the
-[Apache License 2.0](crates/ek-imaging/assets/fonts/Apache-2.0.txt).
-Ekphrasis draws the controller icons, alarm shield, heart and selection
+[Apache License 2.0](crates/lumo-imaging/assets/fonts/Apache-2.0.txt).
+Lumo draws the controller icons, alarm shield, heart and selection
 frames in code. The transparent double portrait in
-`crates/ek-imaging/assets/hud/jason-lucia.webp` is an original illustration
+`crates/lumo-imaging/assets/hud/jason-lucia.webp` is an original illustration
 created with OpenAI ImageGen for the photo overlay. No game files or
 screenshots are bundled.
 
 Fixture images in `tests/fixtures/` and app artwork in
-`crates/ekphrasis-mac/assets/` are included under the project's MIT license.
+`crates/lumo-gui/assets/` are included under the project's MIT license.
 The maintainer confirmed permission to publish these assets under MIT on 2026-11-30.
 This confirmation does not extend to user photos, downloaded weights, or future
 third-party sample images.

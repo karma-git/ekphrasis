@@ -5,7 +5,7 @@ combine global color, selective grading, spatial effects and geometry. Existing
 v2 and unversioned recipes still work. Operations run in array order with one
 exception. `auto_normalize` always runs first, even if appended later.
 
-The [parser](../crates/ek-imaging/src/recipe.rs) rejects unknown operations and
+The [parser](../crates/lumo-imaging/src/recipe.rs) rejects unknown operations and
 operation fields. It clamps supported numeric settings to their ranges.
 
 ```json
@@ -79,15 +79,15 @@ read external LUTs.
 
 New manual, script-style and precise recipe versions store the editable
 `recipe` and the base version number in `parent`. View them in **Tools → JSON
-recipe**, `ekphrasis --json photos show PHOTO_ID` or MCP `show_photo`.
+recipe**, `lumo --json photos show PHOTO_ID` or MCP `show_photo`.
 Edit the JSON and click **Render** to create a sibling from the same parent.
 This preserves the existing versions and avoids applying the grade twice.
 MCP clients can pass that parent as `from` with the revised operation stack.
 
 ```sh
-ekphrasis tools apply PHOTO_ID --from 0 --ops '{"ops":[{"op":"bw"}]}'
-ekphrasis tools rerender PHOTO_ID --version 1
-ekphrasis tools rerender PHOTO_ID --version 1 --ops '{"ops":[{"op":"bw","strength":0.6}]}'
+lumo tools apply PHOTO_ID --from 0 --ops '{"ops":[{"op":"bw"}]}'
+lumo tools rerender PHOTO_ID --version 1
+lumo tools rerender PHOTO_ID --version 1 --ops '{"ops":[{"op":"bw","strength":0.6}]}'
 ```
 
 Here version 1 is the result of the first command. Substitute the actual number
@@ -98,12 +98,12 @@ The recipe records their names, so changing a file changes the next render.
 ## Render and compare
 
 ```sh
-ekphrasis style-render style.json before.jpg rendered.png --compare after.png
+lumo style-render style.json before.jpg rendered.png --compare after.png
 ```
 
 This hidden CLI command prints dimensions and mean difference from the optional
 reference. Style compilation gives Codex the command to check its recipe.
-For masks, the renderer uses `--root` or `EKPHRASIS_ROOT` to locate the
+For masks, the renderer uses `--root` or `LUMO_ROOT` to locate the
 library's `models/` directory. Without an explicit root it reuses the library
 when launched in a photo or style folder, otherwise it uses the working directory.
 

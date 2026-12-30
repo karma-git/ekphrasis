@@ -8,9 +8,9 @@ assignees: ''
 
 ## Environment
 
-- macOS/platform and CPU:
-- Ekphrasis revision:
-- Interface: Mac app / CLI / MCP
+- Operating system and CPU:
+- Lumo revision:
+- Interface: desktop app / CLI / MCP
 - Codex version, if relevant:
 
 ## Reproduction
