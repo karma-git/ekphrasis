@@ -721,7 +721,7 @@ impl PhotoScreen {
         .spacing(6)
         .wrap();
         let pane: Element<'_, Message> = match self.tab {
-            Tab::Hud => self.hud.pane(self.next_n(), busy),
+            Tab::Hud => self.hud.pane(Some(self.next_n()), busy),
             Tab::Codex => self.codex_pane(ctx, meta, busy),
             Tab::Tools => self.tools.pane(ctx, self.shown, self.next_n(), busy),
             Tab::Erase => self.erase.pane(ctx, self.next_n(), busy),

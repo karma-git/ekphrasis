@@ -94,8 +94,12 @@ impl Stage<'_> {
 
     fn hit(&self, photo: Rectangle, point: Point) -> Option<(Layer, Rectangle)> {
         self.layers.iter().rev().find_map(|(kind, content)| {
+            // The preview may still contain a sticker removed in the latest draft.
+            if !self.draft.layers().any(|k| k == *kind) {
+                return None;
+            }
             let rect = self.rect(photo, *kind, content);
-            (self.draft.layout.visible(*kind) && rect.contains(point)).then_some((*kind, rect))
+            rect.contains(point).then_some((*kind, rect))
         })
     }
 
@@ -198,7 +202,7 @@ impl canvas::Program<Message> for Stage<'_> {
         let mut frame = Frame::new(renderer, bounds.size());
         frame.draw_image(photo, &self.photo.handle);
         for (kind, content) in self.layers {
-            if self.draft.layout.visible(*kind) {
+            if self.draft.layers().any(|k| k == *kind) {
                 frame.draw_image(self.rect(photo, *kind, content), &content.handle);
             }
         }

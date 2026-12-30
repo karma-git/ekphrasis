@@ -109,6 +109,91 @@ work locally, even with all AI providers switched off.
   them. **Transparent PNG** saves the selected layer on its own. When both
   are visible this button reads **Prompts PNG** or **Characters PNG**.
 
+### Install and use a HUD pack
+
+Open **PNG packs** in the photo's **PS5** tab or in **Video HUD**.
+
+- Choose **Download HUD pack** to get Anna's 79 PNGs (about 9 MB).
+  Ekphrasis contacts `media.andrewhorbach.com` only when you start or
+  retry the download. It sends no photos or clips. The app checks the
+  archive size and SHA-256 before installation. If the download fails,
+  choose **Retry HUD pack download**.
+- Choose **Import…** to install a local `.ekpack` or a ZIP with the same
+  structure. Both editors can use installed packs offline.
+
+Select the pack and a graphic, check its thumbnail and choose **+ Layer**.
+The first imported layer hides the untouched default
+prompts. Use **+ Prompts** to add them back. Choose **Replace** to swap the
+selected graphic while keeping its placement, scale and opacity.
+
+Add up to eight PNG layers. New layers appear on top. Select a layer by
+name to reach it when graphics overlap. Text in a PNG is part of the image.
+You can still add editable text with the built-in prompts.
+
+Import validates the entire archive and keeps a copy in the library's
+`overlay-packs/` folder. Importing the same bytes twice leaves one copy.
+Changed packs have a new identifier so earlier edits keep their artwork.
+Back up this folder with the library. If a pack is missing, import the
+original archive again. The rendered photo version remains viewable.
+
+### Create a pack
+
+From a source checkout, use Python 3 to package a directory of transparent
+PNGs. The output path must be new.
+
+```sh
+python3 scripts/pack_overlays.py ./graphics my-graphics.ekpack --name "My graphics"
+cargo run --locked -p ek-imaging --example check_pack -- my-graphics.ekpack
+```
+
+The optional second command validates and renders each graphic in a temporary
+library. An `.ekpack` is a ZIP containing only `manifest.json` and the PNGs
+listed in it, all at the top level. For example, include `heart.png` and
+the following UTF-8 manifest.
+
+```json
+{
+  "version": 1,
+  "name": "My graphics",
+  "assets": [
+    { "name": "Heart", "file": "heart.png", "width": 15 }
+  ]
+}
+```
+
+- `width` is an integer from 1 to 100. At 100% scale it sets the width
+  as a percentage of the photo's shorter side. The graphic fits inside the photo.
+- Names have 1–64 printable characters. Each file has a unique name of up to
+  100 ASCII characters including the lowercase `.png` suffix. Use letters,
+  digits, underscores and hyphens in the stem.
+- Include 1–256 PNGs with alpha. Each may use up to 8 MiB, 8 million pixels
+  and 8192 pixels per side. The total limit is 128 million pixels and
+  64 MiB both compressed and uncompressed. The manifest limit is 128 KiB.
+  Use stored or deflated ZIP entries.
+
+## Add a HUD to a video
+
+Video HUD needs `ffmpeg` and `ffprobe` on your `PATH`, with the `libx264`
+encoder available to FFmpeg. Photo editing works without these tools.
+
+- On macOS with Homebrew, run `brew install ffmpeg`.
+- On Linux, install FFmpeg through your package manager. On Ubuntu or
+  Debian, run `sudo apt install ffmpeg`.
+
+Run `ffprobe -version` and `ffmpeg -hide_banner -encoders | grep libx264`
+to check the installation, then restart Ekphrasis.
+
+1. In **Gallery**, choose **Video HUD…** and open a local MP4, MOV, M4V,
+   MKV or WebM clip up to 4K. The clip stays outside the photo library.
+2. Move the **Frame** slider and release it to preview another moment.
+   Use **PNG packs** or the built-in prompts, drag the layers into place
+   and adjust size and opacity. The same layout appears throughout the clip.
+3. Choose **Export MP4…** and give the output a new name. The app writes
+   H.264 video in the preview orientation and encodes the first audio track
+   as AAC if present. Silent clips stay silent. Export leaves the source
+   unchanged. Export before leaving the editor because video drafts are
+   not saved as photo versions.
+
 ## Local tools
 
 The Tools tab provides crop, flip, 90° rotation, straightening, resize, and light/color

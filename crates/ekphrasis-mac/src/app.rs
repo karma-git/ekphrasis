@@ -20,6 +20,7 @@ use crate::events::{self, External, Source, Watch};
 use crate::menu::{self, Command};
 use crate::screens::batch::{self, BatchScreen};
 use crate::screens::gallery::{self, muted, Gallery};
+use crate::screens::photo::hud::video;
 use crate::screens::photo::{self, PhotoScreen, Tab};
 use crate::screens::settings::{self as settings_screen, SettingsScreen};
 use crate::screens::style::{self, StyleScreen};
@@ -74,6 +75,7 @@ pub enum Message {
     Nav(Route),
     Gallery(gallery::Msg),
     Photo(photo::Msg),
+    Video(video::Msg),
     Styles(styles::Msg),
     Style(style::Msg),
     Batch(batch::Msg),
@@ -119,6 +121,7 @@ pub enum Screen {
     Loading,
     Gallery(Gallery),
     Photo(Box<PhotoScreen>),
+    Video(Box<video::Video>),
     Styles(StylesScreen),
     Style(Box<StyleScreen>),
     Batch(BatchScreen),
@@ -555,6 +558,18 @@ impl State {
                 };
                 g.update(&ctx, m, self.modifiers)
             }
+            Message::Video(m) => {
+                let Some(ctx) = &self.ctx else {
+                    return Task::none();
+                };
+                video::update(&mut self.screen, ctx, m)
+            }
+            Message::Photo(photo::Msg::Hud(m)) if matches!(self.screen, Screen::Video(_)) => {
+                if let (Some(ctx), Screen::Video(v)) = (&self.ctx, &mut self.screen) {
+                    return v.edit(ctx, m);
+                }
+                Task::none()
+            }
             Message::Photo(m) => {
                 let (Some(ctx), Screen::Photo(p)) = (self.ctx.clone(), &mut self.screen) else {
                     return Task::none();
@@ -857,6 +872,7 @@ impl State {
             }
             (Screen::Gallery(g), Some(ctx)) => g.view(ctx),
             (Screen::Photo(p), Some(ctx)) => p.view(ctx),
+            (Screen::Video(v), Some(_)) => v.view(),
             (Screen::Styles(s), Some(ctx)) => s.view(ctx),
             (Screen::Style(s), Some(ctx)) => s.view(ctx),
             (Screen::Batch(b), Some(ctx)) => b.view(ctx),
@@ -889,7 +905,7 @@ impl State {
 
     fn top_bar(&self) -> Element<'_, Message> {
         let active = match &self.screen {
-            Screen::Gallery(_) | Screen::Photo(_) => 0,
+            Screen::Gallery(_) | Screen::Photo(_) | Screen::Video(_) => 0,
             Screen::Styles(_) | Screen::Style(_) | Screen::Batch(_) => 1,
             Screen::Settings(_) => 2,
             _ => 9,
@@ -1171,6 +1187,66 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn local_pack_layers_survive_source_removal_and_reopening() {
+        use ek_imaging::hud::{pack, Hud, Layer, Layout};
+        use photo::hud::Msg as H;
+        let (temp, ctx, codex) = fake_ctx_with_codex();
+        let path = temp.path().join("test.ekpack");
+        std::fs::write(&path, crate::testing::test_pack()).unwrap();
+        let root = &ctx.app.root;
+        pack::import(root, &path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let before = root.load_meta(PID).unwrap();
+        let base = before.current;
+        let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(before)));
+        let open = photo.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut photo, &ctx, open).await;
+        for edit in [
+            H::Place(false),
+            H::Move([0., 0.]),
+            H::PickAsset(1),
+            H::Place(true),
+            H::Place(false),
+            H::Move([1., 1.]),
+            H::Opacity(65),
+            H::Focus(Layer::Menu),
+            H::Hide(Layer::Menu),
+            H::Apply,
+        ] {
+            let task = photo.update(&ctx, photo::Msg::Hud(edit));
+            finish_hud(&mut photo, &ctx, task).await;
+        }
+        let saved = root.load_meta(PID).unwrap();
+        let frame = saved.versions.last().unwrap();
+        let spec: Hud = serde_json::from_value(frame.extra["ps5_overlay"].clone()).unwrap();
+        assert_eq!(frame.parent, Some(base));
+        assert_eq!(spec.layout, Layout::Stickers);
+        assert_eq!(spec.stickers.len(), 2);
+        assert_eq!(spec.stickers[0].asset.name, "Star");
+        assert_eq!(spec.stickers[0].position, [0., 0.]);
+        assert_eq!(spec.stickers[1].opacity, 65);
+        let (mut reopened, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let _ = reopened.update(&ctx, photo::Msg::Loaded(Ok(saved)));
+        let open = reopened.update(&ctx, photo::Msg::Tab(Tab::Hud));
+        finish_hud(&mut reopened, &ctx, open).await;
+        let remove = reopened.update(&ctx, photo::Msg::Hud(H::Hide(Layer::Sticker(0))));
+        finish_hud(&mut reopened, &ctx, remove).await;
+        let save = reopened.update(&ctx, photo::Msg::Hud(H::Apply));
+        finish_hud(&mut reopened, &ctx, save).await;
+        let last = root.load_meta(PID).unwrap().versions.pop().unwrap();
+        assert_eq!(last.parent, Some(base));
+        assert_eq!(
+            last.extra["ps5_overlay"]["stickers"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(codex.runs.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]

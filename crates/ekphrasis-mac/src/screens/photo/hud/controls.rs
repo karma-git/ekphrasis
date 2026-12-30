@@ -88,7 +88,7 @@ impl Editor {
                 .padding([5, 8])
                 .on_press(wrap(Msg::Focus(kind)));
             picker = picker.push(chip);
-            if self.draft.layout == Layout::Both {
+            if visible && self.draft.layers().count() > 1 {
                 picker = picker.push(tip(
                     button(text("×"))
                         .style(theme::flat)
@@ -283,8 +283,12 @@ impl Editor {
         .into()
     }
 
-    pub fn pane(&self, next: u32, busy: bool) -> Element<'_, Message> {
+    pub fn pane(&self, next: Option<u32>, busy: bool) -> Element<'_, Message> {
         let (scale, opacity) = match self.focus {
+            Layer::Sticker(i) => {
+                let item = &self.draft.stickers[i];
+                (item.scale, item.opacity)
+            }
             Layer::Menu => (self.draft.scale, self.draft.opacity),
             Layer::Switch => (self.draft.switcher.scale, self.draft.switcher.opacity),
         };
@@ -315,7 +319,15 @@ impl Editor {
             ]
             .align_y(Alignment::Center),
             self.layer_picker(),
+            self.pack_picker(),
             match self.focus {
+                Layer::Sticker(_) => text(t(
+                    "Готовый PNG · текст внутри изображения",
+                    "PNG layer · text is part of the image"
+                ))
+                .style(muted)
+                .size(theme::SMALL)
+                .into(),
                 Layer::Menu => self.menu(),
                 Layer::Switch => self.characters(),
             },
@@ -337,8 +349,8 @@ impl Editor {
                 .spacing(8)
                 .align_y(Alignment::Center),
             text(t(
-                "Перетащите блок мышью или нажмите на нужное место на фото.",
-                "Drag the prompts or click anywhere on the photo to place them."
+                "Перетащите блок мышью или нажмите на нужное место в кадре.",
+                "Drag the prompts or click anywhere in the frame to place them."
             ))
             .size(theme::SMALL)
             .style(muted),
@@ -347,10 +359,26 @@ impl Editor {
         .padding([0, 7]);
         let ready = !self.layers.is_empty() && self.rendering.is_none() && !self.saving;
         let changed = self.saved.as_ref() != Some(&self.draft);
-        let label = if changed {
-            crate::trf!("Применить → v{next}", "Apply → v{next}")
+        let (label, action) = if let Some(next) = next {
+            let label = if changed {
+                crate::trf!("Применить → v{next}", "Apply → v{next}")
+            } else {
+                t("Сохранено", "Saved").to_owned()
+            };
+            (
+                label,
+                (ready && changed && !busy).then_some(wrap(Msg::Apply)),
+            )
         } else {
-            t("Сохранено", "Saved").to_owned()
+            let label = if self.saving {
+                t("Экспорт…", "Exporting…")
+            } else {
+                t("Экспорт MP4…", "Export MP4…")
+            };
+            (
+                label.to_owned(),
+                (ready && !busy).then_some(Message::Video(super::video::Msg::Export)),
+            )
         };
         column![
             scrollable(controls).height(Length::Fill),
@@ -362,6 +390,7 @@ impl Editor {
             .size(theme::SMALL),
             row![
                 button(text(match (self.draft.layout, self.focus) {
+                    (_, Layer::Sticker(_)) => t("PNG слоя…", "Layer PNG…"),
                     (Layout::Both, Layer::Menu) => t("PNG подсказок…", "Prompts PNG…"),
                     (Layout::Both, Layer::Switch) => t("PNG героев…", "Characters PNG…"),
                     _ => t("PNG без фона…", "Transparent PNG…"),
@@ -372,7 +401,7 @@ impl Editor {
                 busy_tip(
                     button(text(label))
                         .style(theme::primary)
-                        .on_press_maybe((ready && changed && !busy).then_some(wrap(Msg::Apply))),
+                        .on_press_maybe(action),
                     busy
                 )
             ]

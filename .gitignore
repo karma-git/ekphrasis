@@ -3,6 +3,8 @@ data/
 styles/
 /batches/
 models/
+/overlay-packs/
+*.ekpack
 _fill/
 
 # environment
