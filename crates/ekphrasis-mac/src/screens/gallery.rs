@@ -462,6 +462,9 @@ impl Gallery {
                 .size(crate::theme::TITLE)
                 .font(crate::theme::STRONG),
             space::horizontal(),
+            button(text(choose("Видео HUD…", "Video HUD…")))
+                .style(theme::secondary)
+                .on_press(Message::Video(super::photo::hud::video::Msg::Open)),
             button(text(crate::i18n::choose(
                 "Пост для Instagram…",
                 "Instagram Post…"

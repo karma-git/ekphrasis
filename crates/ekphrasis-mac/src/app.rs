@@ -20,6 +20,7 @@ use crate::events::{self, External, Source, Watch};
 use crate::menu::{self, Command};
 use crate::screens::batch::{self, BatchScreen};
 use crate::screens::gallery::{self, muted, Gallery};
+use crate::screens::photo::hud::video;
 use crate::screens::photo::{self, PhotoScreen, Tab};
 use crate::screens::settings::{self as settings_screen, SettingsScreen};
 use crate::screens::style::{self, StyleScreen};
@@ -74,6 +75,7 @@ pub enum Message {
     Nav(Route),
     Gallery(gallery::Msg),
     Photo(photo::Msg),
+    Video(video::Msg),
     Styles(styles::Msg),
     Style(style::Msg),
     Batch(batch::Msg),
@@ -119,6 +121,7 @@ pub enum Screen {
     Loading,
     Gallery(Gallery),
     Photo(Box<PhotoScreen>),
+    Video(Box<video::Video>),
     Styles(StylesScreen),
     Style(Box<StyleScreen>),
     Batch(BatchScreen),
@@ -555,6 +558,18 @@ impl State {
                 };
                 g.update(&ctx, m, self.modifiers)
             }
+            Message::Video(m) => {
+                let Some(ctx) = &self.ctx else {
+                    return Task::none();
+                };
+                video::update(&mut self.screen, ctx, m)
+            }
+            Message::Photo(photo::Msg::Hud(m)) if matches!(self.screen, Screen::Video(_)) => {
+                if let (Some(ctx), Screen::Video(v)) = (&self.ctx, &mut self.screen) {
+                    return v.edit(ctx, m);
+                }
+                Task::none()
+            }
             Message::Photo(m) => {
                 let (Some(ctx), Screen::Photo(p)) = (self.ctx.clone(), &mut self.screen) else {
                     return Task::none();
@@ -857,6 +872,7 @@ impl State {
             }
             (Screen::Gallery(g), Some(ctx)) => g.view(ctx),
             (Screen::Photo(p), Some(ctx)) => p.view(ctx),
+            (Screen::Video(v), Some(_)) => v.view(),
             (Screen::Styles(s), Some(ctx)) => s.view(ctx),
             (Screen::Style(s), Some(ctx)) => s.view(ctx),
             (Screen::Batch(b), Some(ctx)) => b.view(ctx),
@@ -889,7 +905,7 @@ impl State {
 
     fn top_bar(&self) -> Element<'_, Message> {
         let active = match &self.screen {
-            Screen::Gallery(_) | Screen::Photo(_) => 0,
+            Screen::Gallery(_) | Screen::Photo(_) | Screen::Video(_) => 0,
             Screen::Styles(_) | Screen::Style(_) | Screen::Batch(_) => 1,
             Screen::Settings(_) => 2,
             _ => 9,

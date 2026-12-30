@@ -283,7 +283,7 @@ impl Editor {
         .into()
     }
 
-    pub fn pane(&self, next: u32, busy: bool) -> Element<'_, Message> {
+    pub fn pane(&self, next: Option<u32>, busy: bool) -> Element<'_, Message> {
         let (scale, opacity) = match self.focus {
             Layer::Sticker(i) => {
                 let item = &self.draft.stickers[i];
@@ -349,8 +349,8 @@ impl Editor {
                 .spacing(8)
                 .align_y(Alignment::Center),
             text(t(
-                "Перетащите блок мышью или нажмите на нужное место на фото.",
-                "Drag the prompts or click anywhere on the photo to place them."
+                "Перетащите блок мышью или нажмите на нужное место в кадре.",
+                "Drag the prompts or click anywhere in the frame to place them."
             ))
             .size(theme::SMALL)
             .style(muted),
@@ -359,10 +359,26 @@ impl Editor {
         .padding([0, 7]);
         let ready = !self.layers.is_empty() && self.rendering.is_none() && !self.saving;
         let changed = self.saved.as_ref() != Some(&self.draft);
-        let label = if changed {
-            crate::trf!("Применить → v{next}", "Apply → v{next}")
+        let (label, action) = if let Some(next) = next {
+            let label = if changed {
+                crate::trf!("Применить → v{next}", "Apply → v{next}")
+            } else {
+                t("Сохранено", "Saved").to_owned()
+            };
+            (
+                label,
+                (ready && changed && !busy).then_some(wrap(Msg::Apply)),
+            )
         } else {
-            t("Сохранено", "Saved").to_owned()
+            let label = if self.saving {
+                t("Экспорт…", "Exporting…")
+            } else {
+                t("Экспорт MP4…", "Export MP4…")
+            };
+            (
+                label.to_owned(),
+                (ready && !busy).then_some(Message::Video(super::video::Msg::Export)),
+            )
         };
         column![
             scrollable(controls).height(Length::Fill),
@@ -385,7 +401,7 @@ impl Editor {
                 busy_tip(
                     button(text(label))
                         .style(theme::primary)
-                        .on_press_maybe((ready && changed && !busy).then_some(wrap(Msg::Apply))),
+                        .on_press_maybe(action),
                     busy
                 )
             ]
