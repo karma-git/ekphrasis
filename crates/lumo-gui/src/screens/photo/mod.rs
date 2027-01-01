@@ -145,6 +145,9 @@ impl PhotoScreen {
     }
 
     fn load(&self, ctx: &Ctx) -> Task<Message> {
+        if let Some(form) = &self.export {
+            return form.recheck(ctx);
+        }
         let (app, pid) = (ctx.app.clone(), self.pid.clone());
         Task::perform(blocking(move || app.root.load_meta(&pid)), |r| {
             Message::Photo(Msg::Loaded(r))
@@ -239,8 +242,10 @@ impl PhotoScreen {
                 let error = job.message.clone();
                 return Task::batch([self.load(ctx), self.edit_failed(error)]);
             }
-            if let Some(n) = job.n {
-                self.shown = n;
+            if self.export.is_none() {
+                if let Some(n) = job.n {
+                    self.shown = n;
+                }
             }
             if self.pending_prompt.take().is_some() {
                 self.preset = Preset::Custom;
@@ -267,6 +272,15 @@ impl PhotoScreen {
             | Msg::Started(ref pid, ..)
                 if pid != &self.pid =>
             {
+                Task::none()
+            }
+            Msg::Loaded(result) if self.export.is_some() => {
+                // Don't let a refresh switch to another version or leave the
+                // editor. Reload the latest metadata when the form closes.
+                self.export
+                    .as_mut()
+                    .unwrap()
+                    .check_meta(result.as_ref().ok());
                 Task::none()
             }
             Msg::Loaded(Ok(meta)) => {
@@ -323,6 +337,9 @@ impl PhotoScreen {
             ]),
             Msg::Picture(_, n, Ok((p, size))) => {
                 if n == self.shown {
+                    if let Some(form) = &mut self.export {
+                        form.set_preview(n, &p);
+                    }
                     self.source = size;
                     self.picture = Some((n, p));
                 }
@@ -537,7 +554,7 @@ impl PhotoScreen {
     }
 
     fn show(&mut self, ctx: &Ctx, n: u32) -> Task<Message> {
-        if self.meta.as_ref().is_none_or(|m| version(m, n).is_err()) {
+        if self.export.is_some() || self.meta.as_ref().is_none_or(|m| version(m, n).is_err()) {
             return Task::none();
         }
         self.shown = n;
@@ -623,11 +640,12 @@ impl PhotoScreen {
             return text(crate::i18n::tr("Нет версий")).into();
         };
         let busy = self.busy(ctx);
-        let stage: Element<'_, Message> = match self.tab {
-            Tab::Hud => self.hud.stage(),
-            Tab::Tools => self.tools.stage(),
-            Tab::Erase => self.erase.stage(),
-            Tab::Codex => self.viewer(),
+        let stage: Element<'_, Message> = match (&self.export, self.tab) {
+            (Some(form), _) => form.preview(self),
+            (_, Tab::Hud) => self.hud.stage(),
+            (_, Tab::Tools) => self.tools.stage(),
+            (_, Tab::Erase) => self.erase.stage(),
+            (_, Tab::Codex) => self.viewer(),
         };
 
         let heading = row![
@@ -692,11 +710,13 @@ impl PhotoScreen {
             ));
         }
         toolbar = toolbar
-            .push(
+            .push(export::focus::control(
+                export::focus::OPENER,
+                export::Msg::Open,
                 button(text(crate::i18n::tr("Экспорт…")))
                     .style(theme::secondary)
                     .on_press(Message::Photo(Msg::Export(export::Msg::Open))),
-            )
+            ))
             .push(busy_tip(
                 button(text(crate::i18n::tr("Удалить")))
                     .style(theme::danger)
@@ -744,11 +764,7 @@ impl PhotoScreen {
             )]
             .push(screen);
         }
-        let screen: Element<'_, Message> = screen.into();
-        match &self.export {
-            Some(e) => crate::app::modal(screen, export::view(e, self.shown)),
-            None => screen,
-        }
+        screen.into()
     }
 
     fn viewer_source(&self) -> iced::Size {

@@ -264,6 +264,11 @@ Export JPEG, WebP, or PNG with quality and size controls. Export creates a separ
 file without changing the library version. CLI and MCP export paths should be outside
 the library. MCP explicitly enforces this boundary.
 
+The desktop dialog keeps the photo and version you opened it on. Use Tab or
+Shift+Tab to move between controls and Space to cycle formats. Escape or
+**Cancel** closes the dialog without saving and returns focus to the editor.
+If the selected version becomes unavailable, Export reports an error.
+
 Every exported version includes an sRGB ICC profile and, by default, the original
 photo's EXIF. **EXIF may include your location and an uncropped thumbnail.** To
 share a file without EXIF, check **Remove EXIF (including GPS and camera data)**
