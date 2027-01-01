@@ -84,6 +84,22 @@ pub fn button<'a>(
     .wrap(content.into())
 }
 
+/// Give a pointer-driven control its own keyboard bindings. Intercept double
+/// clicks before the inner slider captures the press.
+pub fn input<'a>(
+    id: &'static str,
+    content: impl Into<Element<'a, Message>>,
+    reset: Option<Message>,
+    on_key: impl Fn(Named, keyboard::Modifiers) -> Option<Message> + 'static,
+) -> Element<'a, Message> {
+    Layer::Input {
+        id,
+        reset: reset.map(Box::new),
+        on_key: Box::new(on_key),
+    }
+    .wrap(content.into())
+}
+
 enum Layer {
     Page {
         frozen: bool,
@@ -92,6 +108,11 @@ enum Layer {
     Control {
         id: &'static str,
         action: Box<Message>,
+    },
+    Input {
+        id: &'static str,
+        reset: Option<Box<Message>>,
+        on_key: Box<dyn Fn(Named, keyboard::Modifiers) -> Option<Message>>,
     },
 }
 
@@ -114,17 +135,20 @@ struct FocusLayer<'a> {
 }
 
 #[derive(Default)]
-struct Focus(bool);
+struct Focus {
+    focused: bool,
+    previous_click: Option<mouse::Click>,
+}
 
 impl focusable::Focusable for Focus {
     fn is_focused(&self) -> bool {
-        self.0
+        self.focused
     }
     fn focus(&mut self) {
-        self.0 = true;
+        self.focused = true;
     }
     fn unfocus(&mut self) {
-        self.0 = false;
+        self.focused = false;
     }
 }
 
@@ -165,7 +189,7 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
     ) {
         match self.layer {
             Layer::Page { frozen: true } => {}
-            Layer::Control { id, .. } => operation.focusable(
+            Layer::Control { id, .. } | Layer::Input { id, .. } => operation.focusable(
                 Some(&Id::new(id)),
                 layout.bounds(),
                 tree.state.downcast_mut::<Focus>(),
@@ -225,28 +249,70 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
                 }
             }
         }
+        let state = tree.state.downcast_mut::<Focus>();
+        if matches!(self.layer, Layer::Control { .. } | Layer::Input { .. })
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                    | Event::Touch(iced::touch::Event::FingerPressed { .. })
+            )
+        {
+            state.focused = cursor.is_over(layout.bounds());
+            shell.request_redraw();
+        }
+        if let Layer::Input { on_key, reset, .. } = &self.layer {
+            match event {
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Named(key),
+                    modifiers,
+                    ..
+                }) => {
+                    if state.focused {
+                        if let Some(message) = on_key(*key, *modifiers) {
+                            shell.publish(message);
+                            shell.capture_event();
+                        }
+                    }
+                    // iced sliders also handle arrows under the pointer. Only
+                    // the focused adjustment should change.
+                    return;
+                }
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    if let (Some(reset), Some(position)) =
+                        (reset, cursor.position_over(layout.bounds()))
+                    {
+                        let click =
+                            mouse::Click::new(position, mouse::Button::Left, state.previous_click);
+                        state.previous_click = Some(click);
+                        if click.kind() == mouse::click::Kind::Double {
+                            shell.publish(reset.as_ref().clone());
+                            shell.capture_event();
+                            return;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         if let Layer::Control { id, action } = &self.layer {
-            let focused = &mut tree.state.downcast_mut::<Focus>().0;
             // Keep Space available for holding the original in the AI viewer.
             let space_activates = *id != OPENER
                 && matches!(
                     action.as_ref(),
                     Message::Photo(
-                        PhotoMsg::Export(_) | PhotoMsg::Delete | PhotoMsg::ConfirmDelete(_)
+                        PhotoMsg::Export(_)
+                            | PhotoMsg::Delete
+                            | PhotoMsg::ConfirmDelete(_)
+                            | PhotoMsg::Tools(_)
                     )
                 );
             match event {
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                | Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
-                    *focused = cursor.is_over(layout.bounds());
-                    shell.request_redraw();
-                }
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     key: Key::Named(key),
                     modifiers,
                     repeat: false,
                     ..
-                }) if *focused
+                }) if state.focused
                     && modifiers.is_empty()
                     && (*key == Named::Enter || (*key == Named::Space && space_activates)) =>
                 {
@@ -313,7 +379,9 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
             cursor,
             viewport,
         );
-        if tree.state.downcast_ref::<Focus>().0 && !matches!(cursor, mouse::Cursor::Unavailable) {
+        // A scrollable supplies an unavailable cursor when the pointer leaves
+        // its viewport. Keyboard focus is independent of pointer position.
+        if tree.state.downcast_ref::<Focus>().focused {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: layout.bounds().expand(4.0),

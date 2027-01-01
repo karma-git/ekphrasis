@@ -1,13 +1,16 @@
 //! crate::i18n::tr("✂ Инструменты"): crop frame, rotation, light and colour, size (requirement R7, design §6.4).
 
+mod controls;
+
 use std::sync::Arc;
 
 use ::image::DynamicImage;
+use iced::keyboard::{key::Named, Modifiers};
 use iced::mouse;
 use iced::widget::canvas::{self, Frame as CanvasFrame, Geometry, Path, Stroke};
 use iced::widget::{
-    button, canvas as canvas_widget, column, container, image, mouse_area, row, scrollable, slider,
-    space, stack, text, text_editor, text_input, Row,
+    button, canvas as canvas_widget, column, container, image, row, scrollable, space, stack, text,
+    text_editor, text_input, Row,
 };
 use iced::{
     Alignment, Color, ContentFit, Element, Length, Point, Rectangle, Renderer, Size, Task, Theme,
@@ -16,13 +19,15 @@ use lumo_core::meta::PhotoMeta;
 use lumo_imaging::ops::{parse_ops, Adj, Crop, Ops, ADJ_RANGES};
 use serde_json::{json, Map, Value};
 
-use super::Msg as PhotoMsg;
+use super::{export::focus, Msg as PhotoMsg};
 use crate::app::Message;
 use crate::cache::{rgba_handle, Picture};
 use crate::ctx::{blocking, Ctx, Res};
 use crate::geometry::{self, contain, drag, frame_to_crop, full_frame, Frame, Grip};
+use crate::i18n::{choose, tr};
 use crate::screens::gallery::muted;
 use crate::theme;
+use controls::{action, adjustment};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Aspect {
@@ -33,7 +38,7 @@ pub enum Aspect {
 
 pub const ASPECTS: [(Aspect, &str); 8] = [
     (Aspect::Free, "Свободно"),
-    (Aspect::Original, "Как в оригинале"),
+    (Aspect::Original, "Оригинал"),
     (Aspect::Ratio(1, 1), "1:1"),
     (Aspect::Ratio(4, 5), "4:5"),
     (Aspect::Ratio(3, 2), "3:2"),
@@ -41,6 +46,15 @@ pub const ASPECTS: [(Aspect, &str); 8] = [
     (Aspect::Ratio(16, 9), "16:9"),
     (Aspect::Ratio(9, 16), "9:16"),
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Group {
+    #[default]
+    Crop,
+    Light,
+    Advanced,
+    Closed,
+}
 
 #[derive(Debug, Clone)]
 pub struct Base {
@@ -52,6 +66,7 @@ pub struct Base {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Toggle(Group),
     Base(Res<Base>),
     EditRecipe(text_editor::Action),
     RenderRecipe,
@@ -67,7 +82,6 @@ pub enum Msg {
     Smart,
     SmartDone(Res<Crop>),
     Slider(usize, f64),
-    ResetSlider(usize),
     Auto,
     AutoDone(Res<Adj>),
     ResetAdj,
@@ -93,6 +107,7 @@ fn render_preview(base: &DynamicImage, ops: &Ops, adj: &Adj) -> Picture {
 
 #[derive(Default)]
 pub struct Tools {
+    group: Group,
     key: Option<(String, u32)>,
     base: Option<Arc<DynamicImage>>,
     /// Full size of the shown version.
@@ -113,7 +128,7 @@ pub struct Tools {
     rendering: bool,
     pub stale: bool,
     pub renders: u64,
-    busy: bool,
+    pub(super) busy: bool,
 }
 
 impl Tools {
@@ -239,6 +254,14 @@ impl Tools {
 
     pub fn update(&mut self, ctx: &Ctx, pid: &str, n: u32, _next: u32, msg: Msg) -> Task<Message> {
         match msg {
+            Msg::Toggle(group) => {
+                self.group = if self.group == group {
+                    Group::Closed
+                } else {
+                    group
+                };
+                Task::none()
+            }
             Msg::Base(Ok(base)) => {
                 if self.key.as_ref() != Some(&base.key) {
                     return Task::none();
@@ -346,12 +369,6 @@ impl Tools {
                 }
                 self.render()
             }
-            Msg::ResetSlider(i) => {
-                if let Some(slot) = self.adj.get_mut(i) {
-                    *slot = 0.0;
-                }
-                self.render()
-            }
             Msg::Auto => {
                 self.busy = true;
                 let (app, pid) = (ctx.app.clone(), pid.to_owned());
@@ -453,206 +470,239 @@ impl Tools {
                 .center(Length::Fill)
                 .into();
         };
+        let picture = container(
+            image(p.handle.clone())
+                .content_fit(ContentFit::Contain)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .padding(INSET);
+        if self.group != Group::Crop {
+            return picture.into();
+        }
         let crop = CropCanvas {
             width: p.width as f32,
             height: p.height as f32,
             frame: self.frame.unwrap_or(Frame::FULL),
             aspect: self.aspect_value(),
         };
-        stack![
-            image(p.handle.clone())
-                .content_fit(ContentFit::Contain)
-                .width(Length::Fill)
-                .height(Length::Fill),
-            canvas_widget(crop).width(Length::Fill).height(Length::Fill)
+        focus::input(
+            "crop-frame",
+            stack![
+                picture,
+                canvas_widget(crop).width(Length::Fill).height(Length::Fill)
+            ],
+            None,
+            move |key, modifiers| crop.key(key, modifiers),
+        )
+    }
+
+    fn crop_controls(&self) -> Element<'_, Message> {
+        let mut ratios = column![].spacing(8);
+        for choices in ASPECTS.chunks(4) {
+            let mut line = Row::new().spacing(8);
+            for &(aspect, label) in choices {
+                // Leave more room for the localized names in the first row.
+                let weight = if matches!(aspect, Aspect::Free | Aspect::Original) {
+                    5
+                } else {
+                    3
+                };
+                line = line.push(focus::button(
+                    label,
+                    wrap(Msg::Aspect(aspect)),
+                    button(text(tr(label)).center().width(Length::Fill))
+                        .padding([7, 2])
+                        .width(Length::FillPortion(weight))
+                        .style(theme::chosen(self.aspect.unwrap_or(Aspect::Free) == aspect)),
+                ));
+            }
+            ratios = ratios.push(line);
+        }
+        let transform = |label, msg| {
+            focus::button(
+                label,
+                wrap(msg),
+                button(text(label).center().width(Length::Fill))
+                    .width(Length::Fill)
+                    .padding([6, 2])
+                    .style(theme::secondary),
+            )
+        };
+        column![
+            ratios,
+            row![
+                transform("⟲ 90°", Msg::RotLeft),
+                transform("⟳ 90°", Msg::RotRight),
+                transform("⇋", Msg::FlipH),
+                transform("⇅", Msg::FlipV),
+            ]
+            .spacing(8),
+            adjustment(
+                "Горизонт",
+                -45.0..=45.0,
+                self.straighten,
+                0.1,
+                format!("{:.1}°", self.straighten),
+                Msg::Straighten
+            ),
+            row![
+                action("smart-crop", tr("✨ Умный кроп"), Msg::Smart, !self.busy),
+                space::horizontal(),
+                action(
+                    "reset-crop",
+                    choose("Сброс кадра", "Reset Crop"),
+                    Msg::ResetGeom,
+                    true
+                ),
+            ],
+            row![
+                text(tr("Длинная сторона")),
+                text_input(tr("как есть"), &self.max_side)
+                    .style(theme::input)
+                    .on_input(|s| wrap(Msg::MaxSide(s))),
+                text(choose("пкс", "px")).style(muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(choose(
+                "На рамке: стрелки — сдвиг, Shift + стрелки — размер.",
+                "On the frame, use arrows to move and Shift + arrows to resize."
+            ))
+            .size(theme::SMALL)
+            .style(muted),
         ]
+        .spacing(12)
         .into()
     }
 
-    pub fn pane<'a>(
-        &'a self,
-        _ctx: &'a Ctx,
-        shown: u32,
-        next: u32,
-        busy: bool,
-    ) -> Element<'a, Message> {
-        let geom = row![
-            button(text("⟲ 90°"))
-                .style(theme::secondary)
-                .on_press(wrap(Msg::RotLeft)),
-            button(text("⟳ 90°"))
-                .style(theme::secondary)
-                .on_press(wrap(Msg::RotRight)),
-            button(text("⇋"))
-                .style(theme::secondary)
-                .on_press(wrap(Msg::FlipH)),
-            button(text("⇅"))
-                .style(theme::secondary)
-                .on_press(wrap(Msg::FlipV)),
-            space::horizontal(),
-            button(text(crate::i18n::tr("сброс")).size(12.0))
-                .style(theme::chip)
-                .on_press(wrap(Msg::ResetGeom)),
-        ]
-        .spacing(6);
-        let straighten = row![
-            text(crate::i18n::tr("Горизонт")).width(110),
-            mouse_area(
-                slider(-45.0..=45.0, self.straighten, |v| wrap(Msg::Straighten(v))).step(0.1)
-            )
-            .on_double_click(wrap(Msg::Straighten(0.0))),
-            text(format!("{:.1}°", self.straighten)).width(52)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let mut aspects = Row::new().spacing(6);
-        let current = self.aspect.unwrap_or(Aspect::Free);
-        for (a, label) in ASPECTS {
-            aspects = aspects.push(
-                button(text(crate::i18n::tr(label)).size(crate::theme::SMALL))
-                    .style(theme::chosen_chip(a == current))
-                    .on_press(wrap(Msg::Aspect(a))),
-            );
-        }
-        let frame_section = column![
-            text(crate::i18n::tr("Кадр"))
-                .size(crate::theme::HEADING)
-                .font(crate::theme::STRONG),
-            geom,
-            straighten,
-            iced::widget::scrollable(aspects).direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::new().width(3).scroller_width(3)
-            )),
-            button(text(crate::i18n::tr("✨ Умный кроп")))
-                .style(theme::secondary)
-                .on_press_maybe((!self.busy).then_some(wrap(Msg::Smart))),
-        ]
-        .spacing(10);
-
-        let mut light = column![row![
-            text(crate::i18n::tr("Свет и цвет"))
-                .size(crate::theme::HEADING)
-                .font(crate::theme::STRONG),
-            space::horizontal(),
-            button(text(crate::i18n::tr("Авто")).size(crate::theme::SMALL))
-                .style(theme::chip)
-                .on_press_maybe((!self.busy).then_some(wrap(Msg::Auto))),
-            button(text(crate::i18n::tr("сброс")).size(crate::theme::SMALL))
-                .style(theme::chip)
-                .on_press(wrap(Msg::ResetAdj)),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center)]
-        .spacing(8);
-        for (i, (key, lo, hi, label, _)) in ADJ_RANGES.iter().enumerate() {
-            let step = if *key == "exposure" { 0.05 } else { 1.0 };
+    fn light_controls(&self) -> Element<'_, Message> {
+        let mut light = column![].spacing(10);
+        for (i, &(key, lo, hi, label, _)) in ADJ_RANGES.iter().enumerate() {
+            let exposure = key == "exposure";
+            let step = if exposure { 0.05 } else { 1.0 };
             let v = self.adj[i];
-            let shown = if *key == "exposure" {
-                format!("{}{:.2}", if v > 0.0 { "+" } else { "" }, v)
+            let precision = if exposure { 2 } else { 0 };
+            let shown = if v == 0.0 {
+                format!("{v:.precision$}")
             } else {
-                format!("{}{}", if v > 0.0 { "+" } else { "" }, v.round())
+                format!("{v:+.precision$}")
             };
-            light = light.push(
-                row![
-                    text(crate::i18n::tr(label)).width(110),
-                    mouse_area(slider(*lo..=*hi, v, move |x| wrap(Msg::Slider(i, x))).step(step))
-                        .on_double_click(wrap(Msg::ResetSlider(i))),
-                    text(shown).width(52)
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            );
+            light = light.push(adjustment(label, lo..=hi, v, step, shown, move |v| {
+                Msg::Slider(i, v)
+            }));
         }
-        let size = column![
-            text(crate::i18n::tr("Размер"))
-                .size(crate::theme::HEADING)
-                .font(crate::theme::STRONG),
-            text_input(
-                crate::i18n::tr("Длинная сторона, px (без изменений)"),
-                &self.max_side
-            )
-            .style(crate::theme::input)
-            .on_input(|s| wrap(Msg::MaxSide(s)))
-        ]
-        .spacing(8);
+        light
+            .push(row![
+                action("auto-light", tr("Авто"), Msg::Auto, !self.busy),
+                space::horizontal(),
+                action(
+                    "reset-light",
+                    choose("Сбросить свет и цвет", "Reset Light & Color"),
+                    Msg::ResetAdj,
+                    true
+                ),
+            ])
+            .into()
+    }
 
+    fn advanced(&self, shown: u32, next: u32, busy: bool) -> Element<'_, Message> {
         let base = self.recipe_parent.unwrap_or(shown);
-        let recipe = column![
-            text(crate::i18n::choose("Рецепт JSON", "JSON recipe"))
-                .size(crate::theme::HEADING)
-                .font(crate::theme::STRONG),
+        column![
+            text(choose("Рецепт JSON", "JSON recipe")).font(theme::STRONG),
             text_editor(&self.recipe)
                 .style(theme::editor)
-                .height(180)
+                .height(158)
                 .placeholder(r#"{"ops":[{"op":"auto_normalize"}]}"#)
                 .on_action(|a| wrap(Msg::EditRecipe(a))),
-            text(crate::i18n::choose(
+            text(choose(
                 "Только рецепт, без ползунков. Предыдущая версия сохранится.",
                 "Renders the recipe alone and keeps the previous version."
             ))
-            .size(crate::theme::SMALL)
+            .size(theme::SMALL)
             .style(muted),
-            button(text(crate::trf!(
-                "Рецепт из v{base} → v{next}",
-                "Render v{base} → v{next}"
-            )))
-            .style(theme::secondary)
-            .on_press_maybe(
-                (!busy
-                    && !self.busy
-                    && self.base.is_some()
-                    && !self.recipe.text().trim().is_empty())
-                .then_some(wrap(Msg::RenderRecipe))
+            action(
+                "render-recipe",
+                crate::trf!("Рецепт из v{base} → v{next}", "Render v{base} → v{next}"),
+                Msg::RenderRecipe,
+                !busy && !self.busy && self.base.is_some() && !self.recipe.text().trim().is_empty()
             ),
-        ]
-        .spacing(8);
-
-        let ops = self.ops();
-        let out = geometry::output_size(self.source.0, self.source.1, &ops);
-        let footer = column![
-            text(format!(
-                "v{shown} {}×{} → {}×{}",
-                self.source.0, self.source.1, out.0, out.1
-            ))
-            .size(12.0)
-            .style(muted),
-            row![
-                button(text(crate::i18n::tr("Сбросить всё")))
-                    .style(theme::secondary)
-                    .on_press(wrap(Msg::ResetAll)),
-                space::horizontal(),
-                super::busy_tip(
-                    button(text(crate::trf!("Применить → v{next}", "Apply → v{next}")))
-                        .style(theme::primary)
-                        .on_press_maybe(
-                            (!busy && !self.busy && self.base.is_some())
-                                .then_some(wrap(Msg::Apply))
-                        ),
-                    busy
-                )
-            ],
-            text(crate::i18n::tr(
-                "Локально, без Codex. Результат — новая версия в дереве."
-            ))
-            .size(crate::theme::SMALL)
-            .style(muted),
-        ]
-        .spacing(8);
-        column![
-            scrollable(
-                column![frame_section, light, size, recipe]
-                    .spacing(20)
-                    .padding([0, 8])
-            )
-            .height(Length::Fill),
-            footer
         ]
         .spacing(10)
         .into()
     }
+
+    fn section<'a>(
+        &'a self,
+        group: Group,
+        id: &'static str,
+        label: &'static str,
+        body: impl FnOnce() -> Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let open = self.group == group;
+        let header = focus::button(
+            id,
+            wrap(Msg::Toggle(group)),
+            button(
+                row![
+                    text(label).font(theme::STRONG).size(theme::HEADING),
+                    space::horizontal(),
+                    text(if open { "−" } else { "+" }).size(theme::HEADING)
+                ]
+                .align_y(Alignment::Center),
+            )
+            .padding([7, 10])
+            .width(Length::Fill)
+            .style(theme::secondary),
+        );
+        // Keep each heading in the same widget tree slot as its body changes.
+        column![header, open.then(body)].spacing(12).into()
+    }
+
+    pub fn pane(&self, shown: u32, next: u32, busy: bool) -> Element<'_, Message> {
+        let sections = column![
+            self.section(Group::Crop, "crop", tr("Кадр"), || self.crop_controls()),
+            self.section(Group::Light, "light", tr("Свет и цвет"), || self
+                .light_controls()),
+            self.section(
+                Group::Advanced,
+                "advanced",
+                choose("Дополнительно", "Advanced"),
+                || self.advanced(shown, next, busy)
+            ),
+        ]
+        .spacing(10)
+        .padding(5);
+        let out = geometry::output_size(self.source.0, self.source.1, &self.ops());
+        let create =
+            button(text(crate::trf!("Создать v{next}", "Create v{next}"))).style(theme::primary);
+        let create = if busy || self.busy || self.base.is_none() {
+            super::busy_tip(create, busy)
+        } else {
+            focus::button("create-version", wrap(Msg::Apply), create)
+        };
+        let footer = column![
+            text(format!(
+                "v{shown}   {}×{} → {}×{}",
+                self.source.0, self.source.1, out.0, out.1
+            ))
+            .style(muted),
+            row![
+                action("reset-tools", tr("Сбросить всё"), Msg::ResetAll, true),
+                space::horizontal(),
+                create,
+            ],
+        ]
+        .spacing(10)
+        .padding(5);
+        column![scrollable(sections).height(Length::Fill), footer]
+            .spacing(8)
+            .into()
+    }
 }
 
 /// Crop frame over the preview: drag inside to move, edges and corners to resize.
+#[derive(Clone, Copy)]
 struct CropCanvas {
     width: f32,
     height: f32,
@@ -666,13 +716,46 @@ struct DragState {
 }
 
 const HANDLE: f32 = 12.0;
+// Keep the full 8 px handles visible even when the frame fills the photo.
+const INSET: f32 = 5.0;
 
 impl CropCanvas {
+    fn key(&self, key: Named, modifiers: Modifiers) -> Option<Message> {
+        if !(modifiers.is_empty() || modifiers == Modifiers::SHIFT) {
+            return None;
+        }
+        let (dx, dy, edge) = match key {
+            Named::ArrowLeft => (-1., 0., Grip::E),
+            Named::ArrowRight => (1., 0., Grip::E),
+            Named::ArrowUp => (0., -1., Grip::S),
+            Named::ArrowDown => (0., 1., Grip::S),
+            _ => return None,
+        };
+        let grip = if modifiers.shift() { edge } else { Grip::Move };
+        Some(wrap(Msg::Frame(drag(
+            self.frame,
+            grip,
+            dx,
+            dy,
+            self.width.into(),
+            self.height.into(),
+            self.aspect,
+        ))))
+    }
+
     /// Image rectangle inside the canvas bounds and the image-pixel → screen scale.
     fn placement(&self, bounds: Size) -> (Rectangle, f32) {
-        let (x, y, k) = contain(bounds.width, bounds.height, self.width, self.height);
+        let (x, y, k) = contain(
+            bounds.width - INSET * 2.,
+            bounds.height - INSET * 2.,
+            self.width,
+            self.height,
+        );
         (
-            Rectangle::new(Point::new(x, y), Size::new(self.width * k, self.height * k)),
+            Rectangle::new(
+                Point::new(x + INSET, y + INSET),
+                Size::new(self.width * k, self.height * k),
+            ),
             k,
         )
     }
@@ -870,6 +953,124 @@ mod tests {
             })),
         );
         t
+    }
+
+    #[tokio::test]
+    async fn compact_ratio_buttons_are_two_visible_rows_and_select_their_aspect() {
+        use iced::advanced::{
+            clipboard,
+            renderer::Headless,
+            widget::{operation::focusable, Id, Operation},
+        };
+        use iced::Event;
+        use iced_runtime::{user_interface, UserInterface};
+
+        #[derive(Default)]
+        struct Ratios(Vec<Rectangle>);
+
+        impl Operation for Ratios {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+
+            fn focusable(
+                &mut self,
+                id: Option<&Id>,
+                bounds: Rectangle,
+                _: &mut dyn focusable::Focusable,
+            ) {
+                if ASPECTS.iter().any(|(_, label)| id == Some(&Id::new(label))) {
+                    self.0.push(bounds);
+                }
+            }
+        }
+
+        let (_temp, ctx) = fake_ctx();
+        let t = ready(&ctx);
+        let mut renderer =
+            Renderer::new(iced::Font::default(), theme::TEXT.into(), Some("tiny-skia"))
+                .await
+                .unwrap();
+        // Minimum window, inside the inspector padding and below the tabs.
+        let size = Size::new(284., 503.);
+        let mut ui = UserInterface::build(
+            t.pane(3, 4, false),
+            size,
+            user_interface::Cache::new(),
+            &mut renderer,
+        );
+        let mut ratios = Ratios::default();
+        ui.operate(&renderer, &mut ratios);
+        assert_eq!(ratios.0.len(), ASPECTS.len());
+        assert!(ratios.0[4].y > ratios.0[0].y);
+        for (i, (aspect, _)) in ASPECTS.into_iter().enumerate() {
+            let bounds = ratios.0[i];
+            assert_eq!(bounds.y, ratios.0[i / 4 * 4].y);
+            assert!(bounds.x >= 0. && bounds.x + bounds.width <= size.width);
+            assert!(bounds.y >= 0. && bounds.y + bounds.height <= size.height);
+            let mut messages = vec![];
+            ui.update(
+                &[
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ],
+                mouse::Cursor::Available(bounds.center()),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            assert!(matches!(messages.as_slice(),
+                [Message::Photo(PhotoMsg::Tools(Msg::Aspect(selected)))] if *selected == aspect
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn portrait_and_exposure_survive_group_changes_and_save_together() {
+        use iced::futures::StreamExt;
+        use iced_runtime::{task, Action};
+
+        let (_temp, ctx) = fake_ctx();
+        let mut t = ready(&ctx);
+        let _ = t.update(&ctx, PID, 3, 4, Msg::Aspect(Aspect::Ratio(9, 16)));
+        let mut frame = t.frame.unwrap();
+        frame.x = 0.25;
+        for msg in [
+            Msg::Frame(frame),
+            Msg::Toggle(Group::Light),
+            Msg::Slider(0, 0.5),
+            Msg::Toggle(Group::Advanced),
+            Msg::Toggle(Group::Crop),
+        ] {
+            let _ = t.update(&ctx, PID, 3, 4, msg);
+        }
+        assert_eq!(t.group, Group::Crop);
+        assert_eq!(t.frame, Some(frame));
+        let ops = t.ops();
+        assert_eq!(ops.crop.unwrap().aspect, Some(9. / 16.));
+        assert_eq!(ops.adj.get("exposure"), 0.5);
+        let root = &ctx.app.root;
+        let before = root.load_meta(PID).unwrap();
+        let save = t.update(&ctx, PID, 3, 4, Msg::Apply);
+        let mut actions = task::into_stream(save).unwrap();
+        let Some(Action::Output(Message::Photo(PhotoMsg::Tools(Msg::Applied(Ok(meta)))))) =
+            actions.next().await
+        else {
+            panic!("expected the new manual version");
+        };
+        assert_eq!(root.load_meta(PID).unwrap(), meta);
+        assert_eq!(meta.current, 4);
+        assert_eq!(meta.versions[..4], before.versions);
+        let version = lumo_core::store::current_version(&meta).unwrap();
+        assert_eq!(version.parent, Some(3));
+        assert_eq!(version.extra["ops"], ops.to_json());
+        let saved = root.version_image(PID, &version.file).unwrap();
+        assert_eq!((saved.width(), saved.height()), (27, 48));
+        let base = root.version_image(PID, "v3.png").unwrap();
+        let crop = base.crop_imm(16, 0, 27, 48);
+        let expected = lumo_imaging::adjust::adjust_image(crop.clone(), &ops.adj);
+        assert!(saved.to_rgba8() == expected.to_rgba8());
+        assert!(saved.to_rgba8() != crop.to_rgba8());
     }
 
     #[test]

@@ -208,14 +208,23 @@ to check the installation, then restart Lumo.
 
 ## Local tools
 
-The Tools tab provides crop, flip, 90° rotation, straightening, resize, and light/color
-adjustments. Crop ratios include free/original, square, portrait, and landscape
-formats. Smart crop estimates a useful crop from image features. Auto adjusts light
-and color. Double-click a slider to reset it.
+In **Tools**, open one section at a time. Switching sections keeps your edits.
+Use Tab and Shift+Tab to move between controls and Enter to activate a button.
 
-Preview adjustments run on an image up to 1600 px; applying uses the full image and
-creates a new version. The tool pipeline is flip → rotate → crop → resize → light
-and color. Tools apply to the displayed version and do not call Codex.
+- **Crop** shows the grid. Choose Free, Original, 1:1, 4:5, 3:2, 2:3, 16:9 or
+  9:16. Drag the frame or its handles, or focus the frame and use arrow keys to
+  move it and Shift+arrow keys to resize it. You can also flip, rotate by 90°,
+  straighten, set the long edge in pixels or use **Smart Crop**.
+- **Light & Color** hides the grid. Use **Auto**, drag a slider or focus it
+  and press the arrow keys. The highlighted span starts at zero. Double-click
+  a slider or press Backspace while it has focus to reset that value.
+- **Advanced** opens the [JSON recipe editor](recipes.md#inspect-and-revise-a-version).
+  **Render** applies the recipe separately from the manual controls.
+
+**Reset All** clears pending edits. **Create v1** (or the next version number)
+applies manual edits to the displayed version at full resolution. Both controls
+stay at the bottom of the inspector. Previews use up to 1600 px. The tool
+pipeline is flip → rotate → crop → resize → light and color. Tools run locally.
 
 ## Erase and background
 

@@ -217,7 +217,12 @@ impl PhotoScreen {
     }
 
     pub fn busy(&self, ctx: &Ctx) -> bool {
-        self.prompt_locked() || self.hud.saving || ctx.app.jobs.photo_busy(&self.pid)
+        // photo_busy briefly takes the photo lock. Don't race the Tools save
+        // for that lock on the first redraw after Create.
+        self.prompt_locked()
+            || self.hud.saving
+            || self.tools.busy
+            || ctx.app.jobs.photo_busy(&self.pid)
     }
 
     fn prompt_locked(&self) -> bool {
@@ -672,6 +677,7 @@ impl PhotoScreen {
             (_, Tab::Codex) => self.viewer(),
         };
 
+        let compact = self.tab == Tab::Tools;
         let left = column![
             container(stage)
                 .width(Length::Fill)
@@ -679,25 +685,38 @@ impl PhotoScreen {
                 .style(theme::stage),
             self.versions(ctx, meta)
         ]
-        .spacing(10)
-        .padding([12, 16]);
+        .spacing(if compact { 6 } else { 10 })
+        .padding(if compact { [2, 10] } else { [12, 16] });
 
         let tabs = row![
             tab_button("✦ AI", Tab::Codex, self.tab),
             tab_button("PS5", Tab::Hud, self.tab),
             tab_button(crate::i18n::tr("✂ Инструменты"), Tab::Tools, self.tab),
-            tab_button(crate::i18n::tr("🧽 Стереть и фон"), Tab::Erase, self.tab),
+            tab_button(
+                if compact {
+                    crate::i18n::choose("Стереть", "Erase")
+                } else {
+                    crate::i18n::tr("🧽 Стереть и фон")
+                },
+                Tab::Erase,
+                self.tab,
+            ),
         ]
         .spacing(6)
         .wrap();
         let pane: Element<'_, Message> = match self.tab {
             Tab::Hud => self.hud.pane(Some(self.next_n()), busy),
             Tab::Codex => self.codex_pane(ctx, meta, busy),
-            Tab::Tools => self.tools.pane(ctx, self.shown, self.next_n(), busy),
+            Tab::Tools => self.tools.pane(self.shown, self.next_n(), busy),
             Tab::Erase => self.erase.pane(ctx, self.next_n(), busy),
         };
-        let side = container(column![tabs, pane].spacing(12).padding(14))
-            .width(390)
+        let side =
+            container(
+                column![tabs, pane]
+                    .spacing(12)
+                    .padding(if compact { 10 } else { 14 }),
+            )
+            .width(if compact { 304 } else { 390 })
             .height(Length::Fill)
             .style(theme::panel);
 
@@ -794,16 +813,17 @@ impl PhotoScreen {
     }
 
     fn versions<'a>(&'a self, ctx: &'a Ctx, meta: &'a PhotoMeta) -> Element<'a, Message> {
+        let (width, height, strip_height, fit) = if self.tab == Tab::Tools {
+            (54, 36, 64, ContentFit::Contain)
+        } else {
+            (72, 54, 96, ContentFit::Cover)
+        };
         let mut strip = Row::new().spacing(8);
         for v in &meta.versions {
             let label = text(format!("v{}", v.n)).size(crate::theme::SMALL);
             let thumb: Element<'_, Message> = match ctx.cache.cached_thumb(&self.pid, &v.file) {
-                Some(h) => image(h)
-                    .content_fit(ContentFit::Cover)
-                    .width(72)
-                    .height(54)
-                    .into(),
-                None => container(space()).width(72).height(54).into(),
+                Some(h) => image(h).content_fit(fit).width(width).height(height).into(),
+                None => container(space()).width(width).height(height).into(),
             };
             let style = if v.n == self.shown {
                 theme::selected
@@ -836,7 +856,7 @@ impl PhotoScreen {
             .direction(scrollable::Direction::Horizontal(
                 scrollable::Scrollbar::new().width(4).scroller_width(4),
             ))
-            .height(96)
+            .height(strip_height)
             .into()
     }
 
@@ -1080,7 +1100,7 @@ fn tab_button(label: &str, tab: Tab, active: Tab) -> Element<'_, Message> {
         id,
         Message::Photo(Msg::Tab(tab)),
         button(text(label).size(crate::theme::TEXT))
-            .padding([5, 8])
+            .padding([5, if active == Tab::Tools { 5 } else { 8 }])
             .style(theme::tab(tab == active)),
     )
 }
@@ -1176,6 +1196,22 @@ mod tests {
 
     fn wait_job(s: &PhotoScreen) -> Job {
         lumo_core::jobs::wait(s.job.as_ref().unwrap(), Duration::from_secs(10))
+    }
+
+    #[test]
+    fn create_marks_the_photo_busy_before_the_save_task_starts() {
+        let (_temp, ctx, _) = fake_ctx_with_codex();
+        let mut screen = opened(&ctx);
+        let _ = screen.update(&ctx, Msg::Tab(Tab::Tools));
+        let _ = screen.update(&ctx, Msg::Tools(tools::Msg::Slider(0, 0.5)));
+        assert!(!screen.busy(&ctx));
+        let _pending = screen.update(&ctx, Msg::Tools(tools::Msg::Apply));
+        assert!(screen.busy(&ctx));
+        let _ = screen.update(
+            &ctx,
+            Msg::Tools(tools::Msg::Applied(Err("cancelled".into()))),
+        );
+        assert!(!screen.busy(&ctx));
     }
 
     #[test]
