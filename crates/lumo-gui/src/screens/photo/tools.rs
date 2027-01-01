@@ -698,7 +698,11 @@ impl Tools {
         .spacing(10)
         .padding(5);
         let scroll = scrollable(sections).height(Length::Fill);
-        let scroll = if floating { scroll.spacing(4) } else { scroll };
+        let scroll: Element<'_, Message> = if floating {
+            focus::reveal_focus(scroll.spacing(4).into())
+        } else {
+            scroll.into()
+        };
         column![scroll, footer].spacing(8).into()
     }
 }

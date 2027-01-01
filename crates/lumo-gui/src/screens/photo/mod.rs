@@ -736,7 +736,9 @@ impl PhotoScreen {
                     .into(),
                 )
             });
-            let body = left(iced::widget::stack![stage, overlay].into());
+            let body = left(export::focus::editor(
+                iced::widget::stack![stage, overlay].into(),
+            ));
             return self.with_toolbar(body.into(), meta, viewed, busy);
         }
         let pane: Element<'_, Message> = match self.tab {

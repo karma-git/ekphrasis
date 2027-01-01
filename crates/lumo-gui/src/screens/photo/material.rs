@@ -18,7 +18,7 @@ pub(super) enum Mode {
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
-    Start,
+    Start(Point),
     Move(Point, Size),
     Stop,
 }
@@ -26,7 +26,7 @@ pub enum Event {
 pub(super) struct Panel {
     pub mode: Option<Mode>,
     position: Option<Point>,
-    drag: Option<Option<Point>>,
+    drag: Option<Point>,
     hidden: bool,
     small: bool,
 }
@@ -93,15 +93,13 @@ impl Panel {
     }
     pub fn update(&mut self, event: Event) {
         match event {
-            Event::Start => self.drag = Some(None),
+            Event::Start(point) => self.drag = Some(point),
             Event::Stop => self.drag = None,
             Event::Move(p, size) => {
-                if let Some(previous) = self.drag {
-                    if let Some(last) = previous {
-                        self.position = Some(self.bounds(size).position() + (p - last));
-                        self.position = Some(self.bounds(size).position());
-                    }
-                    self.drag = Some(Some(p))
+                if let Some(last) = self.drag {
+                    self.position = Some(self.bounds(size).position() + (p - last));
+                    self.position = Some(self.bounds(size).position());
+                    self.drag = Some(p);
                 }
             }
         }
@@ -113,6 +111,7 @@ impl Panel {
         controls: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let r = self.bounds(size);
+        const PADDING: f32 = 10.;
         let grip = mouse_area(
             container(
                 text(crate::i18n::choose(
@@ -123,8 +122,12 @@ impl Panel {
             )
             .center_x(Fill),
         )
-        .interaction(mouse::Interaction::Grab)
-        .on_press(message(Event::Start));
+        .interaction(mouse::Interaction::Grab);
+        let grip = focus::grip(grip.into(), move |local| {
+            message(Event::Start(
+                r.position() + iced::Vector::new(local.x + PADDING, local.y + PADDING),
+            ))
+        });
         let base = container(iced::widget::space())
             .width(Fill)
             .height(Fill)
@@ -154,7 +157,7 @@ impl Panel {
         }
         let panel = opaque(
             layers
-                .push(column![grip, controls].spacing(4).padding(10))
+                .push(column![grip, controls].spacing(4).padding(PADDING))
                 .width(r.width)
                 .height(r.height),
         );
@@ -403,8 +406,10 @@ mod tests {
     fn drag_and_resize_keep_the_entire_panel_inside_the_stage() {
         let mut panel = Panel::default();
         let size = Size::new(1200., 720.);
-        panel.update(Event::Start);
-        panel.update(Event::Move(Point::ORIGIN, size));
+        panel.update(Event::Start(Point::ORIGIN));
+        let before = panel.bounds(size);
+        panel.update(Event::Move(Point::new(-395., 0.), size));
+        assert_eq!(panel.bounds(size).x, before.x - 395.);
         panel.update(Event::Move(Point::new(3000., 3000.), size));
         panel.update(Event::Stop);
         for size in [size, Size::new(980., 488.), Size::new(295., 350.)] {
@@ -468,6 +473,146 @@ mod tests {
             ui.operate(&renderer, &mut probe);
             assert!(probe.0);
             cache = ui.into_cache();
+        }
+    }
+    #[derive(Default)]
+    struct LayoutProbe {
+        owners: Vec<Option<Id>>,
+        ratio: Rectangle,
+        slider: Rectangle,
+        viewport: Rectangle,
+        offset: f32,
+        ring: Rectangle,
+    }
+    impl Operation for LayoutProbe {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self)
+        }
+        fn scrollable(
+            &mut self,
+            _: Option<&Id>,
+            bounds: Rectangle,
+            _: Rectangle,
+            translation: iced::Vector,
+            _: &mut dyn iced::advanced::widget::operation::scrollable::Scrollable,
+        ) {
+            self.viewport = bounds;
+            self.offset = translation.y;
+        }
+        fn focusable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            state: &mut dyn focusable::Focusable,
+        ) {
+            if id == Some(&Id::new("9:16")) {
+                self.ratio = bounds;
+            }
+            if id == Some(&Id::new("Горизонт")) {
+                self.slider = bounds;
+            }
+            if state.is_focused() {
+                self.owners.push(id.cloned());
+                self.ring = bounds.expand(4.);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn floating_editor_routes_pointer_cancel_clicks_and_tab_in_the_real_pane() {
+        use iced::{
+            advanced::{clipboard, widget::operation::Outcome},
+            keyboard, Event as UiEvent,
+        };
+        let mut renderer =
+            iced::Renderer::new(iced::Font::default(), theme::TEXT.into(), Some("tiny-skia"))
+                .await
+                .unwrap();
+        let size = Size::new(980., 488.);
+        let tools = tools::Tools::default();
+        let panel = Panel::configured(Some("solid"), false);
+        let stage = focus::input(
+            "crop-frame",
+            container(iced::widget::space()).width(Fill).height(Fill),
+            None,
+            |_, _| Some(message(Event::Stop)),
+        );
+        let overlay = panel.overlay(size, &tools, tools.pane(0, 1, false, true));
+        let mut ui = UserInterface::build(
+            focus::editor(stack![stage, overlay].into()),
+            size,
+            user_interface::Cache::new(),
+            &mut renderer,
+        );
+        let mut geometry = LayoutProbe::default();
+        ui.operate(&renderer, &mut geometry);
+        let press = UiEvent::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = UiEvent::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        let key = |named| {
+            UiEvent::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(named),
+                modified_key: Key::Named(named),
+                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::F8),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                text: None,
+                repeat: false,
+            })
+        };
+        let mut send = |events: &[UiEvent], point| {
+            let mut messages = vec![];
+            ui.update(
+                events,
+                mouse::Cursor::Available(point),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            messages
+        };
+        send(&[press.clone(), key(Named::F8)], geometry.slider.center());
+        let position = Point::new(920., 330.);
+        assert!(send(
+            &[UiEvent::Mouse(mouse::Event::CursorMoved { position })],
+            position
+        )
+        .is_empty());
+        send(&[press.clone(), key(Named::F8)], geometry.ratio.center());
+        assert!(send(std::slice::from_ref(&release), geometry.ratio.center()).is_empty());
+        for point in [
+            geometry.ratio.center(),
+            Point::new(350., 200.),
+            geometry.ratio.center(),
+        ] {
+            send(&[press.clone(), release.clone()], point);
+        }
+        assert!(send(&[key(Named::ArrowLeft)], geometry.ratio.center()).is_empty());
+        let mut selected = LayoutProbe::default();
+        ui.operate(&renderer, &mut selected);
+        assert_eq!(selected.owners, [Some(Id::new("9:16"))]);
+        for index in 1..=11 {
+            let mut tab: Box<dyn Operation> = if index == 11 {
+                Box::new(focusable::focus_previous())
+            } else {
+                Box::new(focusable::focus_next())
+            };
+            ui.operate(&renderer, &mut tab);
+            while let Outcome::Chain(next) = tab.finish() {
+                tab = next;
+                ui.operate(&renderer, &mut tab);
+            }
+            let mut probe = LayoutProbe::default();
+            ui.operate(&renderer, &mut probe);
+            assert_eq!(probe.owners.len(), 1);
+            if index >= 9 {
+                let name = if index == 10 { "advanced" } else { "light" };
+                assert_eq!(probe.owners, [Some(Id::new(name))]);
+                let y = probe.ring.y - probe.offset;
+                assert!(
+                    y >= probe.viewport.y
+                        && y + probe.ring.height <= probe.viewport.y + probe.viewport.height
+                );
+            }
         }
     }
 }
