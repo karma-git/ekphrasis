@@ -21,7 +21,7 @@ use crate::menu::{self, Command};
 use crate::screens::batch::{self, BatchScreen};
 use crate::screens::gallery::{self, muted, Gallery};
 use crate::screens::photo::hud::video;
-use crate::screens::photo::{self, PhotoScreen, Tab};
+use crate::screens::photo::{self, export, PhotoScreen, Tab};
 use crate::screens::settings::{self as settings_screen, SettingsScreen};
 use crate::screens::style::{self, StyleScreen};
 use crate::screens::styles::{self, StylesScreen};
@@ -441,7 +441,35 @@ impl State {
         )
     }
 
+    fn export(&self) -> Option<&export::Export> {
+        match &self.screen {
+            Screen::Photo(p) => p.export.as_ref(),
+            _ => None,
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if self.export().is_some() {
+            match message {
+                Message::Nav(_)
+                | Message::Neighbor(..)
+                | Message::OpenFiles
+                | Message::Import(_)
+                | Message::PickRoot
+                | Message::RootChosen(_)
+                | Message::Window(window::Event::FileDropped(_))
+                | Message::CloseRequested => return Task::none(),
+                #[cfg(target_os = "macos")]
+                Message::External(External::Pinch { .. } | External::Color(_))
+                | Message::PickColor(_) => return Task::none(),
+                Message::CloseModal => {
+                    return self.update(Message::Photo(photo::Msg::Export(export::Msg::Close)))
+                }
+                // Defer pending root changes and quit requests until dismissal.
+                Message::Changed(source) => return self.refresh(source),
+                _ => {}
+            }
+        }
         match message {
             Message::Booted(Ok(b)) => {
                 let codex_ok = which::which("codex").is_ok();
@@ -684,9 +712,6 @@ impl State {
             }
             Message::CloseModal => {
                 self.modal = None;
-                if let Screen::Photo(p) = &mut self.screen {
-                    p.export = None;
-                }
                 Task::none()
             }
             Message::Quit(choice) => {
@@ -794,16 +819,14 @@ impl State {
     }
 
     fn command(&mut self, c: Command) -> Task<Message> {
+        if self.export().is_some() || (c == Command::Export && self.modal.is_some()) {
+            return Task::none();
+        }
         match c {
             Command::Settings => self.navigate(Route::Settings),
             Command::Quit => self.quit(),
             Command::Open => Task::done(Message::OpenFiles),
-            Command::Export => match &self.screen {
-                Screen::Photo(_) => {
-                    Task::done(Message::Photo(photo::Msg::Export(photo::export::Msg::Open)))
-                }
-                _ => Task::none(),
-            },
+            Command::Export => self.update(Message::Photo(photo::Msg::Export(export::Msg::Open))),
             Command::Undo => match &self.screen {
                 Screen::Photo(p) if p.tab == Tab::Erase => {
                     Task::done(Message::Photo(photo::Msg::Erase(photo::erase::Msg::Undo)))
@@ -816,6 +839,17 @@ impl State {
     }
 
     fn key(&mut self, key: keyboard::Key, modifiers: Modifiers, pressed: bool) -> Task<Message> {
+        if self.export().is_some() {
+            return match key.as_ref() {
+                keyboard::Key::Named(key::Named::Escape) if pressed => {
+                    self.update(Message::CloseModal)
+                }
+                keyboard::Key::Named(key::Named::Tab) if pressed => {
+                    export::focus::cycle(modifiers.shift())
+                }
+                _ => Task::none(),
+            };
+        }
         if pressed
             && matches!(key.as_ref(), keyboard::Key::Named(key::Named::Escape))
             && self.modal.is_some()
@@ -894,6 +928,11 @@ impl State {
         let page = page
             .push(container(body).height(Length::Fill))
             .push(self.status_bar());
+        if matches!(self.screen, Screen::Photo(_))
+            && (self.modal.is_none() || self.export().is_some())
+        {
+            return export::focus::page(page.into(), self.export());
+        }
         match &self.modal {
             None => page.into(),
             Some(m) => modal(page, self.modal_view(m)),
@@ -1107,6 +1146,8 @@ fn choice_dialog<'a>(
 
 #[cfg(test)]
 mod tests {
+    mod export_dialog;
+
     use super::*;
     use crate::presets::Preset;
     use crate::testing::{fake_ctx_with_codex, PID};

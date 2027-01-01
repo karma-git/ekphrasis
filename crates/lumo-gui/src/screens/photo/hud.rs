@@ -222,8 +222,12 @@ impl Editor {
         )
     }
 
-    pub fn export(&self) -> Option<(u32, Hud)> {
-        (!self.layers.is_empty()).then(|| (self.base, self.draft.clone()))
+    pub fn export(&self, shown: u32) -> Option<(u32, Hud)> {
+        (self.shown == Some(shown)
+            && !self.layers.is_empty()
+            && self.rendering.is_none()
+            && !self.saving)
+            .then(|| (self.base, self.draft.clone()))
     }
 
     pub fn stage(&self) -> Element<'_, Message> {
