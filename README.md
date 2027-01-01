@@ -1,14 +1,14 @@
-# Ekphrasis
+# Lumo
 
-A Rust photo editor with a native Linux and macOS app, a CLI, and an MCP server.
-Describe an edit in words, refine it with local tools, and keep every result in a
-branching version history.
+Lumo is a native photo editor for Linux and macOS. Describe an edit in words,
+fine-tune it with local tools, and save the result as a reusable style.
+Explore different edits without losing the original or earlier versions.
 
-*Ekphrasis* (ἔκφρασις) means a verbal description of a work of art. The project was
-previously called Photo Codex.
+The desktop app, CLI and stdio MCP server share the same Rust engine.
 
-[Download a pre-release](https://github.com/karma-git/ekphrasis/releases)
+[Download a pre-release](https://github.com/karma-git/lumo/releases)
 and verify its checksum before opening. These builds are experimental.
+[Upgrading from an earlier release?](docs/installation.md#upgrading-to-lumo)
 
 | Platform | Download | Installation |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ and verify its checksum before opening. These builds are experimental.
 
 There is no web UI or built-in HTTP server.
 
-![The Mac editor with a launch photo and four versions](site/content/screens/photo.png)
+![Lumo showing a rocket launch and four versions of the photo](site/content/screens/photo.png)
 
 The thumbnails show two branches from the original **v0**. The color edit
 **v1** and monochrome **v2** share the same starting point. Selecting **v1**
@@ -64,26 +64,28 @@ The first row shows each original. The second shows the result of the same
 
 ## Build and try it
 
-Install Rust (stable), Xcode Command Line Tools on macOS, and optionally Codex CLI
-for AI features. Authenticate Codex independently before using those features.
+Install [Rust with rustup](https://rustup.rs/) and the
+[platform build tools](docs/installation.md#build-requirements).
+The repository pins the Rust toolchain. Codex requires a separate sign-in
+only if you choose it as your AI provider.
 
 ```sh
-git clone https://github.com/karma-git/ekphrasis.git
-cd ekphrasis
-cargo build --release --locked -p ekphrasis
+git clone https://github.com/karma-git/lumo.git
+cd lumo
+cargo build --release --locked -p lumo
 export PATH="$PWD/target/release:$PATH"
-mkdir -p "$HOME/Pictures/Ekphrasis"
-ekphrasis --root "$HOME/Pictures/Ekphrasis" photos import /absolute/path/photo.jpg
-ekphrasis --root "$HOME/Pictures/Ekphrasis" photos list
+mkdir -p "$HOME/Pictures/Lumo"
+lumo --root "$HOME/Pictures/Lumo" photos import /absolute/path/photo.jpg
+lumo --root "$HOME/Pictures/Lumo" photos list
 ```
 
 Use an ID from the list:
 
 ```sh
-export EKPHRASIS_ROOT="$HOME/Pictures/Ekphrasis"
-ekphrasis tools auto PHOTO_ID
-ekphrasis edit PHOTO_ID "Make the light warmer"
-ekphrasis export PHOTO_ID --format jpeg -o "$HOME/Desktop/edited.jpg"
+export LUMO_ROOT="$HOME/Pictures/Lumo"
+lumo tools auto PHOTO_ID
+lumo edit PHOTO_ID "Make the light warmer"
+lumo export PHOTO_ID --format jpeg -o "$HOME/Desktop/edited.jpg"
 ```
 
 For the [Linux desktop app](docs/installation.md#linux-desktop-build), build both
@@ -91,15 +93,21 @@ executables and keep them together. For the native Mac app, run from the reposit
 
 ```sh
 bash scripts/bundle-mac.sh
-open target/bundle/Ekphrasis.app
+open target/bundle/Lumo.app
 ```
 
 Choose a separate library folder for your photos. See [installation](docs/installation.md)
 for signing, dependency checks, and troubleshooting.
 
+## Development
+
+With [Task and pre-commit installed](CONTRIBUTING.md#development), run
+`task lint`, `task test` and `task build`. Use `task release` to build and
+verify local packages. See [Contributing](CONTRIBUTING.md) for test isolation.
+
 ## Documentation
 
-The [user documentation site](https://karma-git.github.io/ekphrasis/) covers
+The [user documentation site](https://karma-git.github.io/lumo/) covers
 installation and editor features. Repository-only development and agent documents
 are excluded from its build.
 
@@ -115,7 +123,7 @@ are excluded from its build.
 | [Contributing](CONTRIBUTING.md) | Development, isolated tests, pull requests |
 | [Security](SECURITY.md) | Reporting vulnerabilities |
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | Dependencies, models, assets |
-| [Public release checklist](docs/public-release.md) | Maintainer checks before changing visibility |
+| [Public release checklist](docs/public-release.md) | Packaging, validation and publishing |
 
 ## Limits
 

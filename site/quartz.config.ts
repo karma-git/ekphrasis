@@ -4,13 +4,13 @@ import * as Plugin from "./quartz/plugins"
 // Copied over the pinned Quartz checkout by build.sh. Based on the v4.5.2 default config.
 const config: QuartzConfig = {
   configuration: {
-    pageTitle: "Ekphrasis",
-    pageTitleSuffix: " · Ekphrasis",
+    pageTitle: "Lumo",
+    pageTitleSuffix: " · Lumo",
     enableSPA: true,
     enablePopovers: true,
     analytics: null,
     locale: "en-US",
-    baseUrl: "karma-git.github.io/ekphrasis",
+    baseUrl: "karma-git.github.io/lumo",
     ignorePatterns: ["private", "templates", ".obsidian"],
     defaultDateType: "modified",
     theme: {

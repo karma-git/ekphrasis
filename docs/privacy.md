@@ -50,13 +50,17 @@ desktop settings when saved. Keys are never saved there or in a library. Only us
 trusted compatible endpoints. Remote endpoints require HTTPS, redirects are
 refused and custom endpoints use their own optional key.
 
-Ekphrasis does not bundle a shared account or credential. Do not publish credentials,
+Lumo does not bundle a shared account or credential. Do not publish credentials,
 private photos, or logs containing sensitive prompts in issues or pull requests.
 
 ## Desktop application files
 
-On Linux the defaults are `~/.config/ekphrasis/settings.json`,
-`~/.cache/ekphrasis/` and `~/.local/state/ekphrasis/logs/`. The app respects
+[Upgrading to Lumo](installation.md#upgrading-to-lumo) copies the previous
+desktop settings if needed. Old profiles, logs and caches stay on disk.
+Remove old profiles separately if you want to delete that history.
+
+On Linux the defaults are `~/.config/lumo/settings.json`,
+`~/.cache/lumo/` and `~/.local/state/lumo/logs/`. The app respects
 `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME`. The library stays
 in the folder you choose.
 
@@ -64,18 +68,18 @@ On macOS the default paths are as follows.
 
 | Data | Default location |
 | --- | --- |
-| Settings | `~/Library/Application Support/Ekphrasis/settings.json` |
-| Cache | `~/Library/Caches/Ekphrasis/` |
-| Daily logs | `~/Library/Logs/Ekphrasis/app.log.*` |
+| Settings | `~/Library/Application Support/Lumo/settings.json` |
+| Cache | `~/Library/Caches/Lumo/` |
+| Daily logs | `~/Library/Logs/Lumo/app.log.*` |
 | Photos, styles, models, drafts | Chosen library folder |
 
-`EKPHRASIS_GUI_PROFILE` redirects settings/cache/logs to `support/`, `cache/`, and
+`LUMO_GUI_PROFILE` redirects settings/cache/logs to `support/`, `cache/`, and
 `logs/` beneath an isolated profile. Codex has its own data directories outside this
 profile; isolating the GUI does not isolate Codex authentication or history.
 
 ## Backups and removal
 
-Quit all Ekphrasis processes and back up the entire library, especially `data/`,
+Quit all Lumo processes and back up the entire library, especially `data/`,
 `styles/`, `batches/`, `instagram/`, and customized `presets.yaml`. Copying only the visible
 export loses version history, prompts, and style references. Models can be downloaded
 again. Application settings are backed up separately from the library.

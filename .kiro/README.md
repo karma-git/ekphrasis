@@ -1,7 +1,9 @@
 # Historical planning archive
 
 `specs/` preserves the original implementation requirements, designs, and task lists.
-These Russian-language documents describe work at the time it was planned, including
+Product and crate names have been updated for navigation. The
+[original archive](https://github.com/karma-git/lumo/tree/fd39fd86377a873dd8a26000cc901ce2cd80ac1e/.kiro/specs)
+is available in Git history. These Russian-language notes include
 the old Photo Codex name, removed Python/web code, HTTP endpoints, and development
 agent conventions. Task status is historical, not a current feature/support promise.
 

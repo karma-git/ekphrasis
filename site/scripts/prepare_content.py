@@ -32,7 +32,7 @@ def stage():
                 return f'[{label}]({resolved.name}{sep}{anchor})'
             # Source-code and license references stay on GitHub, outside the site.
             relative = resolved.relative_to(REPO)
-            return f'[{label}](https://github.com/karma-git/ekphrasis/blob/main/{relative}{sep}{anchor})'
+            return f'[{label}](https://github.com/karma-git/lumo/blob/main/{relative}{sep}{anchor})'
 
         text = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', link, text)
         (dest / f'{name}.md').write_text(f'---\ntitle: {title}\n---\n\n{text}')

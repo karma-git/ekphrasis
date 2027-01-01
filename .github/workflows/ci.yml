@@ -17,10 +17,12 @@ jobs:
   docs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.x'
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
       - run: python3 scripts/check_docs.py
 
   rust:
@@ -35,19 +37,19 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Rust tools
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-task
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python3 -m pip install pre-commit==4.7.0
       - name: Limit Linux test build size
         if: runner.os == 'Linux'
         run: |
           echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_TEST_DEBUG=0" >> "$GITHUB_ENV"
-      - name: Formatting
-        run: cargo fmt --all --check
-      - name: Lints
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Tests
-        env:
-          KIROCREW_SCRATCH: ${{ runner.temp }}/ekphrasis-tests
-        run: cargo test --workspace --locked
+      - run: task lint
+      - run: task test
+      - run: task build

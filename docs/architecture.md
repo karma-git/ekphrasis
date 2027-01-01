@@ -1,29 +1,31 @@
 # Architecture
 
-Ekphrasis is a Rust workspace at the repository root. The native app, CLI, and stdio MCP server
+Lumo is a Rust workspace at the repository root. The native app, CLI, and stdio MCP server
 share local services. Older Python and web implementations exist only in Git history.
 
 ```text
 Cargo.toml
 Cargo.lock
 rust-toolchain.toml
+Taskfile.yml             # local and CI commands
+.pre-commit-config.yaml  # shared lint and test hooks
 crates/                  # each package has its own Cargo.toml and src/
 tests/fixtures/          # shared test data
 scripts/                 # bundle and documentation checks
 site/                    # Quartz user documentation
 ```
 
-Run Cargo commands directly from the repository root.
+Run [development tasks](../CONTRIBUTING.md#development) or Cargo from the repository root.
 
 | Crate | Responsibility |
 | --- | --- |
-| `ek-core` | Library storage, photo metadata, versions, jobs, locks, import, test isolation |
-| `ek-imaging` | Geometry, adjustments, smart crop, recipes, LUTs, export |
-| `ek-masks` | ONNX model downloads/inference, segmentation, masks, inpainting |
-| `ek-codex` | Prompts, cancellable Codex subprocess, JSONL events and generated output |
-| `ek-styles` | Style compilation, application, batch execution |
-| `ekphrasis` | Shared application services, CLI, MCP |
-| `ekphrasis-mac` | iced Linux and macOS UI, native integration, settings, previews, Instagram drafts |
+| `lumo-core` | Library storage, photo metadata, versions, jobs, locks, import, test isolation |
+| `lumo-imaging` | Geometry, adjustments, smart crop, recipes, LUTs, export |
+| `lumo-masks` | ONNX model downloads/inference, segmentation, masks, inpainting |
+| `lumo-codex` | Prompts, cancellable Codex subprocess, JSONL events and generated output |
+| `lumo-styles` | Style compilation, application, batch execution |
+| `lumo` | Shared application services, CLI, MCP |
+| `lumo-gui` | iced Linux and macOS UI, native integration, settings, previews, Instagram drafts |
 
 ## Edit flow
 
@@ -35,7 +37,7 @@ operation list. Generative output is collected from the working directory or the
 Codex generated-image directory. Success appends a version and makes it current.
 Failures do not intentionally commit a new version.
 
-The [provider router](../crates/ekphrasis/src/providers/mod.rs) selects structured
+The [provider router](../crates/lumo/src/providers/mod.rs) selects structured
 or image tasks explicitly. HTTP adapters receive re-encoded pixels and return
 text or inline image bytes. Rust validates and renders direct recipes, preserves
 their operation snapshots and rejects invalid artifacts. Only Codex uses

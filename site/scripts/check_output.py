@@ -48,12 +48,12 @@ class Page(HTMLParser):
 
 pages = {p: Page(p.read_text()) for p in output.rglob('*.html')}
 for path, page in pages.items():
-    base = 'https://karma-git.github.io/ekphrasis/' + path.relative_to(output).as_posix()
+    base = 'https://karma-git.github.io/lumo/' + path.relative_to(output).as_posix()
     for href in page.links:
         url = urlsplit(urljoin(base, href))
-        if url.netloc != 'karma-git.github.io' or not url.path.startswith('/ekphrasis/'):
+        if url.netloc != 'karma-git.github.io' or not url.path.startswith('/lumo/'):
             continue
-        relative = unquote(url.path.removeprefix('/ekphrasis/'))
+        relative = unquote(url.path.removeprefix('/lumo/'))
         target = output / (relative or 'index.html')
         if not target.suffix:
             target = target.with_suffix('.html')

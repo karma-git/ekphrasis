@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 target="${CARGO_TARGET_DIR:-$PWD/target}"
-bundle="$target/bundle/Ekphrasis.app"
+bundle="$target/bundle/Lumo.app"
 out="$target/distribution"
 work="$(mktemp -d "$target/package.XXXXXX")"
 cli="$work/cli"
@@ -19,33 +19,33 @@ if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
 fi
 
 # Never include a developer library, downloaded model weights, or the build tree.
-ditto "$bundle" "$dmg/Ekphrasis.app"
+ditto "$bundle" "$dmg/Lumo.app"
 ln -s /Applications "$dmg/Applications"
-cp "$bundle/Contents/MacOS/ekphrasis" "$cli/"
-for bin in "$dmg/Ekphrasis.app/Contents/MacOS/"{ekphrasis,ekphrasis-mac} "$cli/ekphrasis"; do
+cp "$bundle/Contents/MacOS/lumo" "$cli/"
+for bin in "$dmg/Lumo.app/Contents/MacOS/"{lumo,lumo-gui} "$cli/lumo"; do
   lipo "$bin" -verify_arch arm64
   codesign --verify --strict "$bin"
 done
-codesign --verify --deep --strict "$dmg/Ekphrasis.app"
+codesign --verify --deep --strict "$dmg/Lumo.app"
 
 bash scripts/release/notices.sh aarch64-apple-darwin "$work" "$cli"
 cp "$cli"/{LICENSE,*.md,*.txt} "$dmg/"
 
 # Exercise the relocated, signed CLI, including an actual render from a path with spaces.
 mkdir "$work/CLI smoke"
-cp "$cli/ekphrasis" "$work/CLI smoke/"
-"$work/CLI smoke/ekphrasis" style-render scripts/release/sample.json \
+cp "$cli/lumo" "$work/CLI smoke/"
+"$work/CLI smoke/lumo" style-render scripts/release/sample.json \
   tests/fixtures/golden/src_landscape.png "$work/render.png"
 test -s "$work/render.png"
-image="Ekphrasis-$version-macos-arm64.dmg"
-archive="ekphrasis-$version-macos-arm64.tar.gz"
+image="Lumo-$version-macos-arm64.dmg"
+archive="lumo-$version-macos-arm64.tar.gz"
 # Automatic sizing can run out of space inside the image while copying the app.
 # Count the staged file sizes without following the Applications symlink.
 payload_bytes="$(find "$dmg" -type f -exec stat -f %z {} + | awk '{n += $1} END {printf "%.0f", n}')"
 image_mib=$(( (payload_bytes + 1048575) / 1048576 + 64 ))
 echo "Staging $payload_bytes bytes in a $image_mib MiB volume"
 df -h "$out"
-hdiutil create -volname Ekphrasis -size "${image_mib}m" -fs HFS+ \
+hdiutil create -volname Lumo -size "${image_mib}m" -fs HFS+ \
   -srcfolder "$dmg" -format UDZO "$out/$image"
 hdiutil verify "$out/$image"
 COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$cli" .

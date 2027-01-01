@@ -1,0 +1,21 @@
+minimum_pre_commit_version: '4.7.0'
+repos:
+  - repo: local
+    hooks:
+      - id: lint
+        name: Rust formatting, Clippy and documentation links
+        language: system
+        entry: >-
+          bash -ec 'cargo fmt --all --check
+          && cargo clippy --workspace --all-targets --locked -- -D warnings
+          && python3 scripts/check_docs.py'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: test
+        name: Isolated Rust workspace tests
+        language: system
+        entry: bash scripts/test.sh
+        pass_filenames: false
+        always_run: true
+        stages: [manual]

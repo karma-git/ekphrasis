@@ -67,22 +67,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linux-bin", type=Path, help="directory with the extracted Linux executables")
     args = parser.parse_args()
-    binaries = args.linux_bin or TARGET / "bundle/Ekphrasis.app/Contents/MacOS"
-    gui = "ekphrasis-gui" if args.linux_bin else "ekphrasis-mac"
+    binaries = args.linux_bin or TARGET / "bundle/Lumo.app/Contents/MacOS"
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp) / "Sample library"
         profile = Path(temp) / "Profile"
         (profile / "support").mkdir(parents=True)
-        save(profile / "support/settings.json", {"root": str(root)})
-        prepare(root, binaries / "ekphrasis")
+        # Reproduce the local-only editor on machines with or without a Codex account.
+        save(profile / "support/settings.json",
+             {"root": str(root), "providers": {"vision": "off", "image": "off"}})
+        prepare(root, binaries / "lumo")
         shots = Path(temp) / "shots"
         shots.mkdir()
         frames = [f"{pid}@{n}" for n in (0, 1) for pid, _, _ in PHOTOS.values()]
-        subprocess.run([binaries / "ekphrasis", "--root", root, "contact-sheet",
+        subprocess.run([binaries / "lumo", "--root", root, "contact-sheet",
                         *frames, "--columns", "3", "-o", shots / "series.jpg"], check=True)
-        env = dict(os.environ, EKPHRASIS_GUI_PROFILE=str(profile), EKPHRASIS_GUI_SHOTS=str(shots),
-                   EKPHRASIS_GUI_THEME="dark", ICED_BACKEND="tiny-skia")
-        subprocess.run([binaries / gui], env=env, timeout=100, check=True)
+        env = dict(os.environ, LUMO_GUI_PROFILE=str(profile), LUMO_GUI_SHOTS=str(shots),
+                   LUMO_GUI_THEME="dark", ICED_BACKEND="tiny-skia")
+        subprocess.run([binaries / "lumo-gui"], env=env, timeout=100, check=True)
         dest = TARGET / "shots"
         dest.mkdir(exist_ok=True)
         shutil.copyfile(shots / "series.jpg", dest / "series.jpg")

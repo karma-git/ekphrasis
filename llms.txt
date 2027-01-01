@@ -1,16 +1,16 @@
-# Ekphrasis
+# Lumo
 
 > Local versioned photo editing, diagnostics and series review through stdio MCP.
 
-- [Client setup and tool reference](https://github.com/karma-git/ekphrasis/blob/main/docs/mcp.md)
-- [Agent workflow](https://github.com/karma-git/ekphrasis/blob/main/skills/ekphrasis/SKILL.md)
-- [Recipe operations and ranges](https://github.com/karma-git/ekphrasis/blob/main/docs/recipes.md)
-- [CLI and diagnostic units](https://github.com/karma-git/ekphrasis/blob/main/docs/cli.md)
-- [Privacy](https://github.com/karma-git/ekphrasis/blob/main/docs/privacy.md)
+- [Client setup and tool reference](https://github.com/karma-git/lumo/blob/main/docs/mcp.md)
+- [Agent workflow](https://github.com/karma-git/lumo/blob/main/skills/lumo/SKILL.md)
+- [Recipe operations and ranges](https://github.com/karma-git/lumo/blob/main/docs/recipes.md)
+- [CLI and diagnostic units](https://github.com/karma-git/lumo/blob/main/docs/cli.md)
+- [Privacy](https://github.com/karma-git/lumo/blob/main/docs/privacy.md)
 
 ## Local workflow
 
-Start with `ekphrasis --root /absolute/library mcp`. Use `mcp config CLIENT`
+Start with `lumo --root /absolute/library mcp`. Use `mcp config CLIENT`
 for claude-code, cursor, codex or antigravity. Resolve IDs with list_photos and
 show_photo. Check analyze_photo and render_preview before and after each edit.
 Pass version for reads and from for edits. Zero selects the original.

@@ -1,7 +1,7 @@
 # Adobe Camera Raw XMP feasibility
 
 This design review covers basic global settings in Adobe Camera Raw and
-Lightroom presets or sidecars. Ekphrasis currently imports standalone 3D LUTs.
+Lightroom presets or sidecars. Lumo currently imports standalone 3D LUTs.
 It does not read or write XMP. The table compares field representations, with
 no claim of a live Adobe rendering comparison.
 
@@ -12,7 +12,7 @@ Use the [Camera Raw namespace](https://developer.adobe.com/xmp/docs/XMPNamespace
 namespace URI. A property may appear as an attribute or child element of
 `rdf:Description`. Inspect the process version before selecting the tone controls.
 The following candidates target the Process 2012 family and the
-[Ekphrasis recipe schema](recipes.md).
+[Lumo recipe schema](recipes.md).
 
 | Camera Raw property | Into a recipe | Back into XMP |
 | --- | --- | --- |

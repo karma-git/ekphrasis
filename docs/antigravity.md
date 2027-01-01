@@ -1,7 +1,7 @@
 # Google Antigravity feasibility
 
-Investigation for [#12](https://github.com/karma-git/ekphrasis/issues/12).
-On Linux x86-64, Antigravity CLI **1.5.31** discovered the Ekphrasis MCP tools.
+Investigation for [#12](https://github.com/karma-git/lumo/issues/12).
+On Linux x86-64, Antigravity CLI **1.5.31** discovered the Lumo MCP tools.
 An authenticated tool call still needs a live test. **Keep the execution
 backend disabled for Antigravity** until its image handling and permission
 boundaries pass the checks below. Keep Codex as the default.
@@ -9,21 +9,21 @@ boundaries pass the checks below. Keep Codex as the default.
 ## Antigravity as an MCP client
 
 The test ran the [official Linux release](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.31)
-in a temporary home with no sign-in, using Ekphrasis at `1a743e3`. In a
+in a temporary home with no sign-in, using Lumo at `1a743e3`. In a
 disposable profile, use an unused server name and absolute paths. Registration
 persists and can replace a same-named entry.
 
 ```sh
-agy mcp add --type stdio ekphrasis -- "/path/to/ekphrasis" --root "/path/to/test library" mcp
+agy mcp add --type stdio lumo -- "/path/to/lumo" --root "/path/to/test library" mcp
 agy mcp list
-agy mcp remove ekphrasis
+agy mcp remove lumo
 ```
 
 Registration preserved spaces in both paths and wrote the
 [`mcpServers` structure](mcp.md) to `~/.gemini/config/mcp_config.json`.
 Listing showed `enabled`. A separate stdio trace showed the actual
 `antigravity-client` requesting `server/discover` and `tools/list` with
-protocol version `2026-07-28`. Ekphrasis returned all 13 tools in that build.
+protocol version `2026-07-28`. Lumo returned all 13 tools in that build.
 No model turn or `tools/call` was involved.
 
 Reproduce with Python 3 on Linux in a disposable account without a saved Google
@@ -31,8 +31,8 @@ login. Supply the actual CLI binaries. This opt-in probe creates a temporary
 home and library, records only the test server's traffic, then removes them.
 
 ```sh
-cargo build --locked -p ekphrasis
-python3 scripts/check_antigravity.py /path/to/antigravity target/debug/ekphrasis
+cargo build --locked -p lumo
+python3 scripts/check_antigravity.py /path/to/antigravity target/debug/lumo
 ```
 
 The [probe](../scripts/check_antigravity.py) uses a version-specific behavior.
@@ -45,7 +45,7 @@ It listed an empty library, imported a 64×48 fixture, read v0, applied +0.5 EV
 with `apply_tools`, read the new v1, listed styles and exported v1 to PNG
 outside the library. Source bytes were unchanged.
 
-| Operation at the tested revision | What runs inside Ekphrasis |
+| Operation at the tested revision | What runs inside Lumo |
 | --- | --- |
 | Photo/version access, manual adjustments, smart crop, export, listing styles, applying a compiled script or LUT | Local Rust code |
 | Background removal or `erase` with `lama` | Local ONNX inference, weights may download on first use |
@@ -85,16 +85,16 @@ existing choice and check `agy login --status` before dispatch. It returned
 
 ## Proposed integration boundary
 
-[ProcessRunner](../crates/ek-codex/src/runner.rs) and
-[App](../crates/ekphrasis/src/app.rs) currently couple argument construction,
+[ProcessRunner](../crates/lumo-codex/src/runner.rs) and
+[App](../crates/lumo/src/app.rs) currently couple argument construction,
 JSONL, thread IDs, prompts and generated-file discovery to Codex. For
-[#15](https://github.com/karma-git/ekphrasis/issues/15), separate structured
+[#15](https://github.com/karma-git/lumo/issues/15), separate structured
 tasks from image production. Keep the existing Codex adapter and its fallback
 directory private to that adapter.
 
 1. Pass a request containing task, model, instruction, staged image roles
    (source, mask, reference), workspace policy, deadline and cancellation
-   token. Keep photo locks and version commits in Ekphrasis.
+   token. Keep photo locks and version commits in Lumo.
 2. Emit started, progress, warning and terminal events. Return a validated
    recipe, QA score, caption or decoded image, plus an optional provider run
    ID. Reject a nonzero exit, missing success event, partial result or malformed
@@ -148,7 +148,7 @@ policy cannot be enforced.
    decoded pixels.
 
    ```sh
-   /path/to/ekphrasis style-render style.json source.png rendered.png
+   /path/to/lumo style-render style.json source.png rendered.png
    ```
 
 3. **Image task.** Request an actual edit to a masked shape. Verify a fresh
@@ -157,7 +157,7 @@ policy cannot be enforced.
    version, model, account class and approval behavior without identifiers.
 4. **Failure paths.** Repeat with a denied out-of-workspace write, timeout
    and mid-turn cancellation. Verify child cleanup and no library changes.
-   Extend the [fake runner tests](../crates/ek-codex/tests/runner.rs) with
+   Extend the [fake runner tests](../crates/lumo-codex/tests/runner.rs) with
    sanitized NDJSON fixtures for partial success, malformed events, denied
    tools, stale artifacts and interrupted descendants before enabling any
    capability.
