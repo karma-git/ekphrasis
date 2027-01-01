@@ -51,8 +51,7 @@ pub fn ensure_model(root: &Root, key: &str, log: Log<'_>) -> Result<PathBuf> {
         FileExt::unlock(&lock)?;
         return Ok(path);
     }
-    let part = path.with_extension("part");
-    let result = (|| {
+    lumo_core::atomic::replace_file(&path, |output| {
         if let Some(log) = log {
             log(&format!("Скачиваю модель {} (один раз)…", model.file));
         }
@@ -67,7 +66,6 @@ pub fn ensure_model(root: &Root, key: &str, log: Log<'_>) -> Result<PathBuf> {
             .map_err(|e| Error::Image(format!("model download: {e}")))?;
         let total = response.body().content_length();
         let mut reader = response.body_mut().as_reader();
-        let mut output = std::fs::File::create(&part)?;
         let (mut done, mut mark) = (0u64, 10u64);
         let mut buffer = vec![0; 1 << 20];
         loop {
@@ -94,16 +92,10 @@ pub fn ensure_model(root: &Root, key: &str, log: Log<'_>) -> Result<PathBuf> {
         if done == 0 || total.is_some_and(|n| n != done) {
             return Err(Error::Image("incomplete model download".into()));
         }
-        output.sync_all()?;
-        drop(output);
-        std::fs::rename(&part, &path)?;
-        Ok(path.clone())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(part);
-    }
+        Ok(())
+    })?;
     FileExt::unlock(&lock)?;
-    result
+    Ok(path)
 }
 
 pub struct OrtSegmenter {

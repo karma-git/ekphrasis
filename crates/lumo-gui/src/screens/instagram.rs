@@ -595,12 +595,7 @@ pub fn save_draft(root: &Root, draft: &Draft) -> Res<PathBuf> {
     let dir = root.base().join("instagram");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("{}.json", draft.id));
-    let mut temporary = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
-    use std::io::Write;
-    temporary
-        .write_all(&serde_json::to_vec_pretty(draft).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    temporary.persist(&path).map_err(|e| e.to_string())?;
+    lumo_core::meta::write_json(&path, draft).map_err(|e| e.to_string())?;
     Ok(path)
 }
 pub fn history(root: &Root) -> Res<Vec<Draft>> {

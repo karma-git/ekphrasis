@@ -124,13 +124,12 @@ impl Settings {
         }
     }
 
-    /// Write atomically: temp file, then rename.
+    /// Publish settings only after the complete profile has been written.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        use std::io::Write;
         std::fs::create_dir_all(dir)?;
-        let path = Self::path(dir);
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(tmp, path)
+        let bytes = serde_json::to_vec_pretty(self)?;
+        lumo_core::atomic::replace_file(&Self::path(dir), |file| file.write_all(&bytes))
     }
 }
 
@@ -165,6 +164,19 @@ mod tests {
         let legacy = Settings::load(t.path());
         assert_eq!(legacy.root, Some("/x".into()));
         assert_eq!(legacy.default_preset, Preset::GtaVi);
+    }
+
+    #[test]
+    fn migrating_a_legacy_profile_preserves_unknown_fields_and_order() {
+        let t = tempfile::tempdir().unwrap();
+        let old = t.path().join("ekphrasis");
+        let new = t.path().join("lumo");
+        let bytes = include_bytes!("../../../tests/fixtures/legacy-profile/settings.json");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(Settings::path(&old), bytes).unwrap();
+        import_settings(&new, &["ekphrasis"]).unwrap();
+        assert_eq!(Settings::load(&new).root, Some("Фотографии".into()));
+        assert_eq!(std::fs::read(Settings::path(&new)).unwrap(), bytes);
     }
 
     #[test]

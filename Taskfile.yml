@@ -2,7 +2,7 @@ version: '3'
 
 tasks:
   lint:
-    desc: Check formatting, Clippy and Markdown links
+    desc: Check formatting, headless dependencies, Clippy and Markdown links
     cmds:
       - pre-commit run lint --all-files
 
@@ -14,7 +14,7 @@ tasks:
   build:
     desc: Build the desktop app and CLI with the locked Rust dependencies
     cmds:
-      - cargo build --workspace --locked
+      - pre-commit run build --hook-stage manual --all-files
 
   release:
     desc: Build, package and verify local installers without publishing

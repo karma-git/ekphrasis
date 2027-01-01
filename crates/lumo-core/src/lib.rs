@@ -1,5 +1,6 @@
 //! Storage, version tree, locks, jobs and presets shared by the desktop UI, CLI and MCP.
 
+pub mod atomic;
 pub mod error;
 pub mod jobs;
 pub mod locks;

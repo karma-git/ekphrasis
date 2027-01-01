@@ -29,6 +29,14 @@ lumo export PHOTO_ID --version 1 --format jpeg --quality 92 --max-side 2048 -o /
 lumo export PHOTO_ID --format webp --strip-metadata -o /absolute/path/share.webp
 ```
 
+`lumo photos list --json` returns an array of [photo summaries](schemas/photos-list.schema.json),
+newest import first, ordered by ascending ID when import times match. An empty
+library returns `[]`. Each summary includes `id`, `name`, original `size` in pixels
+as `[width, height]`, and `created` in Unix seconds. The `versions` count includes
+the original. Use `current` for the selected version number, which can be on an
+earlier branch. The MCP `list_photos` tool returns the same order and selection
+with complete version trees.
+
 By default, export includes any imported EXIF, including GPS coordinates. Use
 `--strip-metadata` to remove EXIF. All formats retain the sRGB ICC profile.
 

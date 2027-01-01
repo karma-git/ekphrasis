@@ -5,7 +5,9 @@ Lumo is a Rust workspace. Read [Contributing](CONTRIBUTING.md) for setup and
 
 - Keep desktop, CLI and stdio MCP behavior consistent through the shared
   services in `crates/lumo`. The desktop executable is `lumo-gui`. Its sibling
-  `lumo` binary serves as the recipe renderer.
+  `lumo` binary serves as the recipe renderer. Keep `cargo check -p lumo --locked`
+  headless. Check CLI listing changes against the [JSON Schema](docs/schemas/photos-list.schema.json)
+  and gallery/MCP parity tests.
 - Write code, documentation and PR material in English. Keep both supported UI
   languages working. Preserve localized strings, multilingual fixtures and
   the historical nature of the planning archive.

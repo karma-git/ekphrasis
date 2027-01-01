@@ -3,10 +3,11 @@ repos:
   - repo: local
     hooks:
       - id: lint
-        name: Rust formatting, Clippy and documentation links
+        name: Rust formatting, headless dependencies, Clippy and documentation links
         language: system
         entry: >-
           bash -ec 'cargo fmt --all --check
+          && bash scripts/check_headless.sh
           && cargo clippy --workspace --all-targets --locked -- -D warnings
           && python3 scripts/check_docs.py'
         pass_filenames: false
@@ -16,6 +17,13 @@ repos:
         name: Isolated Rust workspace tests
         language: system
         entry: bash scripts/test.sh
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+      - id: build
+        name: Locked desktop and CLI build
+        language: system
+        entry: cargo build --workspace --locked
         pass_filenames: false
         always_run: true
         stages: [manual]

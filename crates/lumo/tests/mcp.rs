@@ -92,6 +92,62 @@ fn jpeg(result: &rmcp::model::CallToolResult) -> image::DynamicImage {
     image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).unwrap()
 }
 
+#[test]
+fn photo_list_contract_matches_gallery_and_mcp() {
+    let library = fixture_root();
+    let root = Root::new(library.path());
+    // The selection can be on a different branch from the latest edit.
+    let mut branched = root.load_meta(FIXTURE_PHOTOS[0]).unwrap();
+    branched.current = 2;
+    // Break import-time ties by ID, independent of filesystem traversal order.
+    branched.created = root.load_meta(FIXTURE_PHOTOS[2]).unwrap().created;
+    root.save_meta(&branched).unwrap();
+    let gallery = root.list_photos().unwrap();
+    assert_eq!(
+        gallery
+            .iter()
+            .map(|m| (m.id.as_str(), m.current))
+            .collect::<Vec<_>>(),
+        [
+            ("9a8b7c6d5e4f", 1),
+            ("a1b2c3d4e5f6", 2),
+            ("0f1e2d3c4b5a", 1)
+        ]
+    );
+
+    let output = assert_cmd::Command::cargo_bin("lumo")
+        .unwrap()
+        .arg("--root")
+        .arg(library.path())
+        .args(["photos", "list", "--json"])
+        .assert()
+        .success();
+    let cli: Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let schema = serde_json::from_str(include_str!(
+        "../../../docs/schemas/photos-list.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    validator.validate(&cli).unwrap();
+    assert_eq!(cli.as_array().unwrap().len(), gallery.len());
+    for (row, photo) in cli.as_array().unwrap().iter().zip(&gallery) {
+        assert_eq!(row["id"], photo.id);
+        assert_eq!(row["current"], photo.current);
+        assert_eq!(row["versions"], photo.versions.len());
+        assert_eq!(row["name"], photo.name);
+        assert_eq!(row["size"], json!(photo.size));
+        assert_eq!(row["created"], photo.created);
+    }
+
+    let app = App::with_dependencies(root, Arc::new(Fake), Arc::new(Fake)).unwrap();
+    let mcp = payload(McpServer::new(app).call("list_photos", json!({})));
+    assert_eq!(mcp, json!(gallery));
+    assert!(
+        !validator.is_valid(&mcp),
+        "MCP returns version trees, not counts"
+    );
+}
+
 #[tokio::test]
 async fn tools_through_rmcp_and_failed_calls_preserve_files() {
     let root = fixture_root();

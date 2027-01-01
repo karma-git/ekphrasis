@@ -3,7 +3,7 @@
 //! Fields the Rust code does not know are kept in `extra` and written back unchanged,
 //! so the Python version never loses data written by either side.
 
-use std::path::Path;
+use std::{io::Write, path::Path};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -71,12 +71,10 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
-/// Same format as Python `json.dumps(data, ensure_ascii=False, indent=2)`, written atomically
-/// through `<name>.tmp` like `core.write_json`.
+/// Same format as Python `json.dumps(data, ensure_ascii=False, indent=2)`.
 pub fn write_json<T: Serialize>(path: &Path, data: &T) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(data)?)?;
-    std::fs::rename(&tmp, path)?;
+    let bytes = serde_json::to_vec_pretty(data)?;
+    crate::atomic::replace_file(path, |file| file.write_all(&bytes))?;
     Ok(())
 }
 
@@ -116,6 +114,23 @@ mod tests {
             .join(FIXTURE_STYLE)
             .join("style.meta.json");
         assert_round_trip::<StyleMeta>(&path);
+    }
+
+    #[test]
+    fn legacy_metadata_retains_nested_key_order_and_fractional_timestamps() {
+        let root = fixture_root();
+        let path = root.path().join("data/0f1e2d3c4b5a/meta.json");
+        let mut photo: PhotoMeta = read_json(&path).unwrap();
+        photo.created = 1763200400.1234567;
+        write_json(&path, &photo).unwrap();
+        let saved: PhotoMeta = read_json(&path).unwrap();
+        assert_eq!(saved.created.to_bits(), photo.created.to_bits());
+        let ops = saved.versions[1].extra["ops"].as_object().unwrap();
+        assert_eq!(
+            ops.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["rotate", "flip_h", "flip_v", "crop", "max_side", "adj"]
+        );
+        assert_eq!(ops["adj"]["exposure"], 0.3);
     }
 
     #[test]
