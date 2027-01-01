@@ -68,7 +68,7 @@ pub enum Progress {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
-    Base(Res<Picture>),
+    Base((String, u32), Res<Picture>),
     Tool(Tool),
     Brush(f32),
     Down(f32, f32, f32),
@@ -231,7 +231,8 @@ impl Erase {
             return Task::none();
         }
         self.reset();
-        self.key = Some((pid.to_owned(), n));
+        let key = (pid.to_owned(), n);
+        self.key = Some(key.clone());
         let (app, pid2) = (ctx.app.clone(), pid.to_owned());
         let base = Task::perform(
             blocking(move || {
@@ -242,7 +243,7 @@ impl Erase {
                     height: im.height(),
                 })
             }),
-            |r| wrap(Msg::Base(r)),
+            move |r| wrap(Msg::Base(key, r)),
         );
         // Preload models while the user paints.
         let seg = ctx.app.segmenter.clone();
@@ -297,13 +298,14 @@ impl Erase {
 
     pub fn update(&mut self, ctx: &Ctx, pid: &str, n: u32, _next: u32, msg: Msg) -> Task<Message> {
         match msg {
-            Msg::Base(Ok(p)) => {
+            Msg::Base(key, _) if self.key.as_ref() != Some(&key) => Task::none(),
+            Msg::Base(_, Ok(p)) => {
                 self.mask = Some(GrayImage::new(p.width, p.height));
                 self.base = Some(p);
                 self.rebuild_overlay();
                 Task::none()
             }
-            Msg::Base(Err(e)) => Task::done(Message::error(e)),
+            Msg::Base(_, Err(e)) => Task::done(Message::error(e)),
             Msg::Tool(t) => {
                 self.tool = t;
                 Task::none()

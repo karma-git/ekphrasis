@@ -3,6 +3,7 @@
 pub mod erase;
 pub mod export;
 pub mod hud;
+mod toolbar;
 pub mod tools;
 pub mod viewer;
 
@@ -10,14 +11,15 @@ use std::time::Duration;
 
 use iced::keyboard::{self, key, Modifiers};
 use iced::widget::{
-    button, canvas, column, container, image, mouse_area, pick_list, row, scrollable, space, text,
-    text_editor, text_input, tooltip, Row,
+    button, canvas, column, container, image, pick_list, row, scrollable, space, text, text_editor,
+    text_input, tooltip, Row,
 };
 use iced::{Alignment, ContentFit, Element, Length, Task};
 use lumo::app::EditMode;
 use lumo_core::jobs::{Job, JobRef, JobStatus};
 use lumo_core::meta::PhotoMeta;
-use lumo_core::store::{current_version, version};
+use lumo_core::store::version;
+use toolbar::FileMenu;
 
 use crate::app::{Message, Route};
 use crate::cache::Picture;
@@ -31,12 +33,25 @@ pub const PICTURE_SIDE: u32 = 2560;
 /// Lines of the job log kept on screen.
 const LOG_LINES: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Tab {
+    #[serde(rename = "ai")]
     Codex,
     Hud,
-    Tools,
     Erase,
+    #[serde(other)]
+    Tools,
+}
+
+impl Tab {
+    pub fn usable(self, ctx: &Ctx) -> bool {
+        if self != Self::Codex {
+            return true;
+        }
+        let caps = ctx.capabilities();
+        caps.supports_edits || caps.supports_image_gen
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +69,7 @@ pub enum Msg {
     Tab(Tab),
     Continue,
     Continued(Res<()>),
+    FileMenu,
     Delete,
     ConfirmDelete(bool),
     Deleted(Res<()>),
@@ -96,7 +112,7 @@ pub struct PhotoScreen {
     pub job: Option<JobRef>,
     pub snapshot: Option<Job>,
     pending_prompt: Option<String>,
-    confirm_delete: bool,
+    file_menu: FileMenu,
     style_name: String,
     styles: Vec<StyleChoice>,
     style: Option<StyleChoice>,
@@ -107,7 +123,13 @@ pub struct PhotoScreen {
 }
 
 impl PhotoScreen {
-    pub fn new(ctx: &Ctx, pid: String, preset: Preset) -> (Self, Task<Message>) {
+    pub fn new(
+        ctx: &Ctx,
+        pid: String,
+        preset: Preset,
+        preferred: Option<Tab>,
+    ) -> (Self, Task<Message>) {
+        let tab = preferred.unwrap_or(Tab::Codex);
         let job = ctx.app.jobs.get(&pid);
         let snapshot = job.as_ref().map(|j| j.lock().unwrap().clone());
         let presets = Presets::load(&ctx.app.root);
@@ -124,14 +146,14 @@ impl PhotoScreen {
             full: None,
             full_requested: None,
             preview_side: PICTURE_SIDE,
-            tab: Tab::Codex,
+            tab: if tab.usable(ctx) { tab } else { Tab::Tools },
             prompt,
             preset,
             presets,
             job,
             snapshot,
             pending_prompt: None,
-            confirm_delete: false,
+            file_menu: FileMenu::Closed,
             style_name: String::new(),
             styles: vec![],
             style: None,
@@ -321,14 +343,8 @@ impl PhotoScreen {
                 }
                 if first {
                     tasks.push(self.load_original(ctx));
-                    // The documentation library uses local tools with both AI providers off.
-                    if crate::shots::dir().is_some() {
-                        tasks.push(Task::done(Message::Photo(Msg::Tab(Tab::Tools))));
-                    }
                 }
-                if self.tab == Tab::Hud {
-                    tasks.push(self.open_hud(ctx));
-                }
+                tasks.push(self.open_tab(ctx));
                 Task::batch(tasks)
             }
             Msg::Loaded(Err(e)) => Task::batch([
@@ -393,12 +409,8 @@ impl PhotoScreen {
             }
             Msg::Tab(tab) => {
                 self.tab = tab;
-                match tab {
-                    Tab::Hud => self.open_hud(ctx),
-                    Tab::Tools => self.tools.open(ctx, &self.pid, self.shown),
-                    Tab::Erase => self.erase.open(ctx, &self.pid, self.shown),
-                    Tab::Codex => Task::none(),
-                }
+                self.holding = false;
+                self.open_tab(ctx)
             }
             Msg::Continue => {
                 let (jobs, pid, n) = (ctx.app.jobs.clone(), self.pid.clone(), self.shown);
@@ -410,21 +422,22 @@ impl PhotoScreen {
                 Ok(()) => self.load(ctx),
                 Err(e) => Task::done(Message::error(e)),
             },
-            Msg::Delete => {
-                self.confirm_delete = true;
-                Task::none()
+            Msg::FileMenu => self.set_menu(if self.file_menu == FileMenu::Closed {
+                FileMenu::Open
+            } else {
+                FileMenu::Closed
+            }),
+            Msg::Delete if self.file_menu == FileMenu::Open && !self.busy(ctx) => {
+                self.set_menu(FileMenu::Confirm)
             }
-            Msg::ConfirmDelete(false) => {
-                self.confirm_delete = false;
-                Task::none()
-            }
-            Msg::ConfirmDelete(true) => {
-                self.confirm_delete = false;
+            Msg::ConfirmDelete(true) if self.file_menu == FileMenu::Confirm && !self.busy(ctx) => {
+                self.file_menu = FileMenu::Closed;
                 let (jobs, pid) = (ctx.app.jobs.clone(), self.pid.clone());
                 Task::perform(blocking(move || jobs.delete(&pid)), |r| {
                     Message::Photo(Msg::Deleted(r))
                 })
             }
+            Msg::Delete | Msg::ConfirmDelete(_) => self.set_menu(FileMenu::Closed),
             Msg::Deleted(r) => match r {
                 Ok(()) => Task::done(Message::Nav(Route::Gallery)),
                 Err(e) => Task::done(Message::error(e)),
@@ -528,7 +541,10 @@ impl PhotoScreen {
                 Ok(None) => Task::none(),
                 Err(e) => Task::done(Message::error(e)),
             },
-            Msg::Export(m) => export::update(self, ctx, m),
+            Msg::Export(m) => {
+                self.file_menu = FileMenu::Closed;
+                export::update(self, ctx, m)
+            }
             Msg::Hud(m) => hud::update(self, ctx, m),
             Msg::Tools(m) => {
                 let next = self.next_n();
@@ -546,11 +562,16 @@ impl PhotoScreen {
         }
     }
 
-    fn open_hud(&mut self, ctx: &Ctx) -> Task<Message> {
+    fn open_tab(&mut self, ctx: &Ctx) -> Task<Message> {
         let Some(meta) = self.meta.as_ref() else {
             return Task::none();
         };
-        self.hud.open(ctx, meta, self.shown, self.picture.as_ref())
+        match self.tab {
+            Tab::Hud => self.hud.open(ctx, meta, self.shown, self.picture.as_ref()),
+            Tab::Tools => self.tools.open(ctx, &self.pid, self.shown),
+            Tab::Erase => self.erase.open(ctx, &self.pid, self.shown),
+            Tab::Codex => Task::none(),
+        }
     }
 
     fn show(&mut self, ctx: &Ctx, n: u32) -> Task<Message> {
@@ -563,14 +584,7 @@ impl PhotoScreen {
         self.full_requested = None;
         self.tools.reset();
         self.erase.reset();
-        let mut tasks = vec![self.load_picture(ctx, n)];
-        match self.tab {
-            Tab::Hud => tasks.push(self.open_hud(ctx)),
-            Tab::Tools => tasks.push(self.tools.open(ctx, &self.pid, n)),
-            Tab::Erase => tasks.push(self.erase.open(ctx, &self.pid, n)),
-            Tab::Codex => {}
-        }
-        Task::batch(tasks)
+        Task::batch([self.load_picture(ctx, n), self.open_tab(ctx)])
     }
 
     /// Previous or next version in the list (Cmd+[ and Cmd+]).
@@ -615,6 +629,16 @@ impl PhotoScreen {
         modifiers: Modifiers,
         pressed: bool,
     ) -> Option<Task<Message>> {
+        if pressed && matches!(key, keyboard::Key::Named(key::Named::Tab)) {
+            return Some(self.move_focus(modifiers.shift(), ctx));
+        }
+        if self.file_menu != FileMenu::Closed && pressed {
+            return Some(if matches!(key, keyboard::Key::Named(key::Named::Escape)) {
+                self.set_menu(FileMenu::Closed)
+            } else {
+                Task::none()
+            });
+        }
         match key.as_ref() {
             keyboard::Key::Named(key::Named::Space) if self.tab == Tab::Codex => {
                 self.holding = pressed;
@@ -636,7 +660,7 @@ impl PhotoScreen {
                 .center(Length::Fill)
                 .into();
         };
-        let Ok(cur) = current_version(meta) else {
+        let Ok(viewed) = version(meta, self.shown) else {
             return text(crate::i18n::tr("Нет версий")).into();
         };
         let busy = self.busy(ctx);
@@ -648,85 +672,7 @@ impl PhotoScreen {
             (_, Tab::Codex) => self.viewer(),
         };
 
-        let heading = row![
-            button(text(crate::i18n::tr("← Галерея")))
-                .style(theme::flat)
-                .on_press(Message::Nav(Route::Gallery)),
-            text(meta.name.as_str())
-                .size(crate::theme::HEADING)
-                .font(crate::theme::STRONG)
-                .width(Length::Fill),
-            text(crate::trf!(
-                "версия v{}{}",
-                "version v{}{}",
-                self.shown,
-                if self.shown == cur.n {
-                    crate::i18n::tr(" (текущая)")
-                } else {
-                    ""
-                }
-            ))
-            .style(muted),
-            space::horizontal(),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
-        let mut toolbar = row![].spacing(12).align_y(Alignment::Center);
-        if self.shown != 0 && self.tab == Tab::Codex {
-            toolbar = toolbar.push(
-                mouse_area(
-                    container(text(crate::i18n::tr("⇆ оригинал")))
-                        .padding([6, 10])
-                        .style(theme::card),
-                )
-                .on_press(Message::Photo(Msg::HoldOriginal(true)))
-                .on_release(Message::Photo(Msg::HoldOriginal(false)))
-                .on_exit(Message::Photo(Msg::HoldOriginal(false))),
-            );
-        }
-        if self.tab == Tab::Codex {
-            toolbar = toolbar
-                .push(
-                    button(text(crate::i18n::tr("Вписать")))
-                        .style(theme::secondary)
-                        .on_press(Message::Photo(Msg::Fit)),
-                )
-                .push(
-                    button(text("100 %"))
-                        .style(theme::secondary)
-                        .on_press(Message::Photo(Msg::Actual)),
-                );
-        }
-        if self.shown != cur.n {
-            toolbar = toolbar.push(busy_tip(
-                button(text(crate::trf!(
-                    "Продолжить от v{}",
-                    "Continue from v{}",
-                    self.shown
-                )))
-                .style(theme::secondary)
-                .on_press_maybe((!busy).then_some(Message::Photo(Msg::Continue))),
-                busy,
-            ));
-        }
-        toolbar = toolbar
-            .push(export::focus::control(
-                export::focus::OPENER,
-                export::Msg::Open,
-                button(text(crate::i18n::tr("Экспорт…")))
-                    .style(theme::secondary)
-                    .on_press(Message::Photo(Msg::Export(export::Msg::Open))),
-            ))
-            .push(busy_tip(
-                button(text(crate::i18n::tr("Удалить")))
-                    .style(theme::danger)
-                    .on_press_maybe((!busy).then_some(Message::Photo(Msg::Delete))),
-                busy,
-            ));
-
         let left = column![
-            heading,
-            toolbar.wrap(),
             container(stage)
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -755,16 +701,8 @@ impl PhotoScreen {
             .height(Length::Fill)
             .style(theme::panel);
 
-        let mut screen = column![row![left.width(Length::Fill), side].height(Length::Fill)];
-        if self.confirm_delete {
-            screen = column![confirm_bar(
-                crate::i18n::tr("Удалить фото и все версии?"),
-                Message::Photo(Msg::ConfirmDelete(true)),
-                Message::Photo(Msg::ConfirmDelete(false))
-            )]
-            .push(screen);
-        }
-        screen.into()
+        let body = row![left.width(Length::Fill), side].height(Length::Fill);
+        self.with_toolbar(body.into(), meta, viewed, busy)
     }
 
     fn viewer_source(&self) -> iced::Size {
@@ -826,7 +764,10 @@ impl PhotoScreen {
         let preview = if self.holding {
             self.original.as_ref()
         } else {
-            self.picture.as_ref().map(|(_, p)| p)
+            self.picture
+                .as_ref()
+                .filter(|(version, _)| *version == n)
+                .map(|(_, p)| p)
         };
         let picture = if self.view.zoom > 1.0 {
             self.full
@@ -1091,6 +1032,12 @@ impl PhotoScreen {
         }
         column![
             history,
+            (!can_edit).then(|| export::focus::button(
+                "photo-ai-setup",
+                Message::Nav(Route::Settings),
+                button(text(crate::i18n::choose("Настроить ИИ", "Set up AI")))
+                    .style(theme::secondary)
+            )),
             illustrations.wrap(),
             preset_info,
             editor,
@@ -1123,11 +1070,19 @@ pub fn load_styles(ctx: &Ctx) -> Task<Message> {
 }
 
 fn tab_button(label: &str, tab: Tab, active: Tab) -> Element<'_, Message> {
-    button(text(label).size(crate::theme::TEXT))
-        .padding([5, 8])
-        .style(theme::tab(tab == active))
-        .on_press(Message::Photo(Msg::Tab(tab)))
-        .into()
+    let id = match tab {
+        Tab::Codex => "photo-ai",
+        Tab::Hud => "photo-hud",
+        Tab::Tools => "photo-tools",
+        Tab::Erase => "photo-erase",
+    };
+    export::focus::button(
+        id,
+        Message::Photo(Msg::Tab(tab)),
+        button(text(label).size(crate::theme::TEXT))
+            .padding([5, 8])
+            .style(theme::tab(tab == active)),
+    )
 }
 
 /// Job status with the live log (requirement R6.3).
@@ -1213,7 +1168,7 @@ mod tests {
     use crate::testing::{fake_ctx_with_codex, PID};
 
     fn opened(ctx: &Ctx) -> PhotoScreen {
-        let (mut s, _) = PhotoScreen::new(ctx, PID.into(), Preset::default());
+        let (mut s, _) = PhotoScreen::new(ctx, PID.into(), Preset::default(), None);
         let meta = ctx.app.root.load_meta(PID).unwrap();
         let _ = s.update(ctx, Msg::Loaded(Ok(meta)));
         s
@@ -1365,6 +1320,45 @@ mod tests {
         let other = ctx.app.root.load_meta(crate::testing::OTHER).unwrap();
         let _ = screen.update(&ctx, Msg::Loaded(Ok(other)));
         assert_eq!(screen.meta.as_ref().unwrap().id, PID);
+    }
+
+    #[test]
+    fn browsing_a_branch_and_cancelling_delete_preserve_the_current_version() {
+        let (_t, ctx, _) = fake_ctx_with_codex();
+        ctx.app.jobs.set_current(PID, 2).unwrap();
+        let before = ctx.app.root.load_meta(PID).unwrap();
+        let mut s = opened(&ctx);
+        assert_eq!(s.shown, 2);
+        let _ = s.update(&ctx, Msg::Show(3));
+        for tab in [Tab::Tools, Tab::Erase, Tab::Codex, Tab::Hud] {
+            let _ = s.update(&ctx, Msg::Tab(tab));
+            let _ = s.update(&ctx, Msg::Loaded(Ok(before.clone())));
+            let meta = s.meta.as_ref().unwrap();
+            let viewed = version(meta, s.shown).unwrap();
+            assert_eq!(
+                toolbar::version_label(viewed),
+                crate::i18n::choose("v3 от v1", "v3 from v1")
+            );
+            assert_eq!(meta.current, 2);
+        }
+        for escape in [true, false] {
+            let _ = s.update(&ctx, Msg::FileMenu);
+            let _ = s.update(&ctx, Msg::Delete);
+            assert!(s.file_menu == FileMenu::Confirm);
+            if escape {
+                s.key(
+                    &ctx,
+                    &keyboard::Key::Named(key::Named::Escape),
+                    Modifiers::NONE,
+                    true,
+                );
+            } else {
+                let _ = s.update(&ctx, Msg::ConfirmDelete(false));
+            }
+            assert!(s.file_menu == FileMenu::Closed);
+            assert_eq!(s.shown, 3);
+            assert_eq!(ctx.app.root.load_meta(PID).unwrap(), before);
+        }
     }
 
     #[test]

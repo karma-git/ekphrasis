@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::presets::Preset;
+use crate::screens::photo::Tab;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -13,6 +14,8 @@ pub struct Settings {
     pub root: Option<PathBuf>,
     pub providers: Option<lumo::providers::Config>,
     pub default_preset: Preset,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo_tab: Option<Tab>,
 }
 
 /// Location of settings and the single-instance socket.
@@ -145,6 +148,7 @@ mod tests {
             root: Some("/tmp/фото".into()),
             providers: Some(lumo::providers::Config::default()),
             default_preset: Preset::Ghibli,
+            photo_tab: Some(Tab::Erase),
         };
         s.save(t.path()).unwrap();
         assert_eq!(Settings::load(t.path()), s);

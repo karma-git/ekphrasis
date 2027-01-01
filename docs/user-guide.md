@@ -6,7 +6,7 @@ On Linux use Ctrl and on macOS use Command with the keys below.
 
 | Keys | Action |
 | --- | --- |
-| O / E | Open photos / export the current photo |
+| O / E | Open photos / export the viewed version |
 | 1 / 2 | Gallery / Styles |
 | [ / ] | Previous / next version |
 | Enter | Submit the edit prompt |
@@ -33,10 +33,22 @@ an edit. Import changed files as new photos. Saved edits remain available when
 the original is offline. Removing a reference from the library leaves its
 original on disk.
 
-Each photo has an ID, an imported original (`v0`), metadata, and a tree of derived
-versions. Continue from any version to make a new branch. Codex receives only
-that branch's prompt history. While a photo is processing, deletion and changes to
-its current version are refused. Export preserves the version tree.
+When both AI providers are off, the first photo opens in **Tools**. Lumo
+remembers the last usable tab across photos and restarts. If AI becomes
+unavailable, Lumo falls back to **Tools**. Choose **AI → Set up AI** to
+configure a provider. Opening the editor sends nothing to a provider.
+
+Each photo starts with an original (`v0`). Select a thumbnail to view a saved
+version. The toolbar shows the file name, the viewed version and its parent.
+For example, **v3 from v1** means the edit branched from v1. **Current v2**
+means the photo still opens on v2. **Export v3** saves a copy of v3. Choose
+**Make current** to open on v3 next time. Codex receives only the selected
+branch's prompt history.
+
+Hover over a shortened name or open **File** to read the full name.
+**File → Delete…** asks before removing the photo and every version.
+Choose **Cancel** or press Escape to keep them. While a photo is processing,
+Lumo blocks deletion and changes to its current version.
 
 In the gallery, select photos and choose **Pick**, **Reject**, or **Clear flag**.
 The filter shows all, picked, rejected or unflagged photos. Changing it clears the

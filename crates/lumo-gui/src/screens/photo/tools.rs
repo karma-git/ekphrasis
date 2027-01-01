@@ -55,7 +55,7 @@ pub enum Msg {
     Base(Res<Base>),
     EditRecipe(text_editor::Action),
     RenderRecipe,
-    Rendered(u64, Res<Picture>),
+    Rendered((String, u32), u64, Res<Picture>),
     RotLeft,
     RotRight,
     FlipH,
@@ -215,7 +215,7 @@ impl Tools {
             self.stale = true;
             return Task::none();
         }
-        let Some(base) = self.base.clone() else {
+        let (Some(key), Some(base)) = (self.key.clone(), self.base.clone()) else {
             return Task::none();
         };
         self.rendering = true;
@@ -233,7 +233,7 @@ impl Tools {
         let generation = self.generation;
         Task::perform(
             blocking(move || Ok(render_preview(&base, &ops, &adj))),
-            move |r| wrap(Msg::Rendered(generation, r)),
+            move |r| wrap(Msg::Rendered(key, generation, r)),
         )
     }
 
@@ -252,7 +252,9 @@ impl Tools {
                 self.geometry_changed()
             }
             Msg::Base(Err(e)) => Task::done(Message::error(e)),
-            Msg::Rendered(generation, r) => {
+            // Generation numbers restart when selecting another version.
+            Msg::Rendered(key, ..) if self.key.as_ref() != Some(&key) => Task::none(),
+            Msg::Rendered(_, generation, r) => {
                 self.rendering = false;
                 match r {
                     Ok(p) => self.preview = Some(p),
@@ -886,7 +888,16 @@ mod tests {
             width: p.width(),
             height: p.height(),
         };
-        let _ = t.update(&ctx, PID, 3, 4, Msg::Rendered(1, Ok(pic)));
+        let _ = t.update(
+            &ctx,
+            PID,
+            3,
+            4,
+            Msg::Rendered((PID.into(), 2), 1, Ok(pic.clone())),
+        );
+        assert!(t.preview.is_none(), "late preview from v2");
+        assert!(t.rendering);
+        let _ = t.update(&ctx, PID, 3, 4, Msg::Rendered((PID.into(), 3), 1, Ok(pic)));
         assert_eq!(t.renders, 2, "then exactly one more, with the last value");
         assert_eq!(t.adj[1], 10.0);
     }
