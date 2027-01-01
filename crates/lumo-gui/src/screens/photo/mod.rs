@@ -3,6 +3,7 @@
 pub mod erase;
 pub mod export;
 pub mod hud;
+mod material;
 mod toolbar;
 pub mod tools;
 pub mod viewer;
@@ -60,6 +61,7 @@ pub enum Msg {
     Picture(String, u32, Res<(Picture, (u32, u32))>),
     Full(String, u32, Res<Picture>),
     View(viewer::Event),
+    Panel(material::Event),
     ThumbReady,
     Original(String, Res<Picture>),
     Show(u32),
@@ -103,6 +105,7 @@ pub struct PhotoScreen {
     source: (u32, u32),
     full: Option<(u32, Picture)>,
     full_requested: Option<u32>,
+    panel: material::Panel,
     preview_side: u32,
     pub tab: Tab,
     pub prompt: text_editor::Content,
@@ -145,6 +148,7 @@ impl PhotoScreen {
             source: (1, 1),
             full: None,
             full_requested: None,
+            panel: material::Panel::local(),
             preview_side: PICTURE_SIDE,
             tab: if tab.usable(ctx) { tab } else { Tab::Tools },
             prompt,
@@ -292,6 +296,10 @@ impl PhotoScreen {
 
     pub fn update(&mut self, ctx: &Ctx, msg: Msg) -> Task<Message> {
         match msg {
+            Msg::Panel(event) => {
+                self.panel.update(event);
+                Task::none()
+            }
             Msg::Loaded(Ok(meta)) if meta.id != self.pid => Task::none(),
             Msg::Picture(ref pid, ..)
             | Msg::Full(ref pid, ..)
@@ -634,6 +642,13 @@ impl PhotoScreen {
         modifiers: Modifiers,
         pressed: bool,
     ) -> Option<Task<Message>> {
+        if pressed
+            && self.tab == Tab::Tools
+            && self.file_menu == FileMenu::Closed
+            && self.panel.key(key)
+        {
+            return Some(Task::none());
+        }
         if pressed && matches!(key, keyboard::Key::Named(key::Named::Tab)) {
             return Some(self.move_focus(modifiers.shift(), ctx));
         }
@@ -672,55 +687,74 @@ impl PhotoScreen {
         let stage: Element<'_, Message> = match (&self.export, self.tab) {
             (Some(form), _) => form.preview(self),
             (_, Tab::Hud) => self.hud.stage(),
-            (_, Tab::Tools) => self.tools.stage(),
+            (_, Tab::Tools) => self.tools.stage(self.panel.zoom()),
             (_, Tab::Erase) => self.erase.stage(),
             (_, Tab::Codex) => self.viewer(),
         };
 
         let compact = self.tab == Tab::Tools;
-        let left = column![
-            container(stage)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(theme::stage),
-            self.versions(ctx, meta)
-        ]
-        .spacing(if compact { 6 } else { 10 })
-        .padding(if compact { [2, 10] } else { [12, 16] });
+        let left = move |stage: Element<'a, Message>| {
+            column![
+                container(stage)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(theme::stage),
+                self.versions(ctx, meta)
+            ]
+            .spacing(if compact { 6 } else { 10 })
+            .padding(if compact { [2, 10] } else { [12, 16] })
+        };
 
-        let tabs = row![
-            tab_button("✦ AI", Tab::Codex, self.tab),
-            tab_button("PS5", Tab::Hud, self.tab),
-            tab_button(crate::i18n::tr("✂ Инструменты"), Tab::Tools, self.tab),
-            tab_button(
-                if compact {
-                    crate::i18n::choose("Стереть", "Erase")
-                } else {
-                    crate::i18n::tr("🧽 Стереть и фон")
-                },
-                Tab::Erase,
-                self.tab,
-            ),
-        ]
-        .spacing(6)
-        .wrap();
+        let tabs_for_panel = move || {
+            row![
+                tab_button("✦ AI", Tab::Codex, self.tab),
+                tab_button("PS5", Tab::Hud, self.tab),
+                tab_button(crate::i18n::tr("✂ Инструменты"), Tab::Tools, self.tab),
+                tab_button(
+                    if compact {
+                        crate::i18n::choose("Стереть", "Erase")
+                    } else {
+                        crate::i18n::tr("🧽 Стереть и фон")
+                    },
+                    Tab::Erase,
+                    self.tab,
+                ),
+            ]
+            .spacing(6)
+            .wrap()
+        };
+        if compact && self.panel.mode.is_some() && self.export.is_none() {
+            let overlay = iced::widget::responsive(move |size| {
+                self.panel.overlay(
+                    size,
+                    &self.tools,
+                    column![
+                        tabs_for_panel(),
+                        self.tools.pane(self.shown, self.next_n(), busy, true)
+                    ]
+                    .spacing(8)
+                    .into(),
+                )
+            });
+            let body = left(iced::widget::stack![stage, overlay].into());
+            return self.with_toolbar(body.into(), meta, viewed, busy);
+        }
         let pane: Element<'_, Message> = match self.tab {
             Tab::Hud => self.hud.pane(Some(self.next_n()), busy),
             Tab::Codex => self.codex_pane(ctx, meta, busy),
-            Tab::Tools => self.tools.pane(self.shown, self.next_n(), busy),
+            Tab::Tools => self.tools.pane(self.shown, self.next_n(), busy, false),
             Tab::Erase => self.erase.pane(ctx, self.next_n(), busy),
         };
-        let side =
-            container(
-                column![tabs, pane]
-                    .spacing(12)
-                    .padding(if compact { 10 } else { 14 }),
-            )
-            .width(if compact { 304 } else { 390 })
-            .height(Length::Fill)
-            .style(theme::panel);
+        let side = container(
+            column![tabs_for_panel(), pane]
+                .spacing(12)
+                .padding(if compact { 10 } else { 14 }),
+        )
+        .width(if compact { 304 } else { 390 })
+        .height(Length::Fill)
+        .style(theme::panel);
 
-        let body = row![left.width(Length::Fill), side].height(Length::Fill);
+        let body = row![left(stage).width(Length::Fill), side].height(Length::Fill);
         self.with_toolbar(body.into(), meta, viewed, busy)
     }
 

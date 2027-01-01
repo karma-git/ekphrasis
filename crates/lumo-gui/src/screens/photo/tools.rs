@@ -122,7 +122,7 @@ pub struct Tools {
     max_side: String,
     recipe: text_editor::Content,
     recipe_parent: Option<u32>,
-    preview: Option<Picture>,
+    pub(super) preview: Option<Picture>,
     /// Render requests: the newest generation wins; one render runs at a time.
     generation: u64,
     rendering: bool,
@@ -464,7 +464,7 @@ impl Tools {
         }
     }
 
-    pub fn stage(&self) -> Element<'_, Message> {
+    pub fn stage(&self, zoom: f32) -> Element<'_, Message> {
         let Some(p) = &self.preview else {
             return container(text(crate::i18n::tr("Готовлю превью…")).style(muted))
                 .center(Length::Fill)
@@ -472,6 +472,7 @@ impl Tools {
         };
         let picture = container(
             image(p.handle.clone())
+                .scale(zoom)
                 .content_fit(ContentFit::Contain)
                 .width(Length::Fill)
                 .height(Length::Fill),
@@ -481,6 +482,7 @@ impl Tools {
             return picture.into();
         }
         let crop = CropCanvas {
+            zoom,
             width: p.width as f32,
             height: p.height as f32,
             frame: self.frame.unwrap_or(Frame::FULL),
@@ -659,7 +661,7 @@ impl Tools {
         column![header, open.then(body)].spacing(12).into()
     }
 
-    pub fn pane(&self, shown: u32, next: u32, busy: bool) -> Element<'_, Message> {
+    pub fn pane(&self, shown: u32, next: u32, busy: bool, floating: bool) -> Element<'_, Message> {
         let sections = column![
             self.section(Group::Crop, "crop", tr("Кадр"), || self.crop_controls()),
             self.section(Group::Light, "light", tr("Свет и цвет"), || self
@@ -695,15 +697,16 @@ impl Tools {
         ]
         .spacing(10)
         .padding(5);
-        column![scrollable(sections).height(Length::Fill), footer]
-            .spacing(8)
-            .into()
+        let scroll = scrollable(sections).height(Length::Fill);
+        let scroll = if floating { scroll.spacing(4) } else { scroll };
+        column![scroll, footer].spacing(8).into()
     }
 }
 
 /// Crop frame over the preview: drag inside to move, edges and corners to resize.
 #[derive(Clone, Copy)]
 struct CropCanvas {
+    zoom: f32,
     width: f32,
     height: f32,
     frame: Frame,
@@ -718,6 +721,27 @@ struct DragState {
 const HANDLE: f32 = 12.0;
 // Keep the full 8 px handles visible even when the frame fills the photo.
 const INSET: f32 = 5.0;
+
+pub(super) fn placement(bounds: Size, width: f32, height: f32, zoom: f32) -> (Rectangle, f32) {
+    let (_, _, fit) = contain(
+        bounds.width - 2. * INSET,
+        bounds.height - 2. * INSET,
+        width,
+        height,
+    );
+    let scale = fit * zoom;
+    let size = Size::new(width * scale, height * scale);
+    (
+        Rectangle::new(
+            Point::new(
+                (bounds.width - size.width) / 2.,
+                (bounds.height - size.height) / 2.,
+            ),
+            size,
+        ),
+        scale,
+    )
+}
 
 impl CropCanvas {
     fn key(&self, key: Named, modifiers: Modifiers) -> Option<Message> {
@@ -745,19 +769,7 @@ impl CropCanvas {
 
     /// Image rectangle inside the canvas bounds and the image-pixel → screen scale.
     fn placement(&self, bounds: Size) -> (Rectangle, f32) {
-        let (x, y, k) = contain(
-            bounds.width - INSET * 2.,
-            bounds.height - INSET * 2.,
-            self.width,
-            self.height,
-        );
-        (
-            Rectangle::new(
-                Point::new(x + INSET, y + INSET),
-                Size::new(self.width * k, self.height * k),
-            ),
-            k,
-        )
+        placement(bounds, self.width, self.height, self.zoom)
     }
 
     fn frame_rect(&self, img: Rectangle) -> Rectangle {
@@ -994,7 +1006,7 @@ mod tests {
         // Minimum window, inside the inspector padding and below the tabs.
         let size = Size::new(284., 503.);
         let mut ui = UserInterface::build(
-            t.pane(3, 4, false),
+            t.pane(3, 4, false, false),
             size,
             user_interface::Cache::new(),
             &mut renderer,

@@ -10,6 +10,7 @@ name = "lumo-gui"
 path = "src/main.rs"
 
 [dependencies]
+pollster = "1"
 tempfile.workspace = true
 lumo = { path = "../lumo" }
 lumo-core.workspace = true

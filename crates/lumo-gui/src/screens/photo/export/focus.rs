@@ -100,7 +100,12 @@ pub fn input<'a>(
     .wrap(content.into())
 }
 
+pub(crate) fn visibility(content: Element<'_, Message>, hidden: bool) -> Element<'_, Message> {
+    Layer::Panel(hidden).wrap(content)
+}
+
 enum Layer {
+    Panel(bool),
     Page {
         frozen: bool,
     },
@@ -125,7 +130,7 @@ impl Layer {
     }
 
     fn frozen(&self) -> bool {
-        matches!(self, Self::Page { frozen: true })
+        matches!(self, Self::Page { frozen: true } | Self::Panel(true))
     }
 }
 
@@ -365,6 +370,9 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if matches!(self.layer, Layer::Panel(true)) {
+            return;
+        }
         let cursor = if self.layer.frozen() {
             mouse::Cursor::Unavailable
         } else {
