@@ -1,5 +1,5 @@
 //! iced buttons, checkboxes and pick lists are pointer-only. Include them in
-//! Export's focus order alongside the two native text inputs.
+//! the editor and Export focus orders alongside native text inputs.
 use iced::advanced::{
     layout, mouse, overlay, renderer,
     widget::{
@@ -12,7 +12,7 @@ use iced::advanced::{
 use iced::keyboard::{self, key::Named, Key};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Task, Theme, Vector};
 
-use super::{wrap, Msg};
+use super::{wrap, Msg, PhotoMsg};
 use crate::app::Message;
 
 pub const OPENER: &str = "export";
@@ -63,13 +63,36 @@ pub fn control<'a>(
     action: Msg,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    Layer::Control { id, action }.wrap(content.into())
+    Layer::Control {
+        id,
+        action: Box::new(wrap(action)),
+    }
+    .wrap(content.into())
+}
+
+/// Give the pointer and keyboard the same action and focus indicator.
+pub fn button<'a>(
+    id: &'static str,
+    action: Message,
+    button: iced::widget::Button<'a, Message>,
+) -> Element<'a, Message> {
+    let content = button.on_press(action.clone());
+    Layer::Control {
+        id,
+        action: Box::new(action),
+    }
+    .wrap(content.into())
 }
 
 enum Layer {
-    Page { frozen: bool },
+    Page {
+        frozen: bool,
+    },
     Dialog,
-    Control { id: &'static str, action: Msg },
+    Control {
+        id: &'static str,
+        action: Box<Message>,
+    },
 }
 
 impl Layer {
@@ -204,6 +227,14 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
         }
         if let Layer::Control { id, action } = &self.layer {
             let focused = &mut tree.state.downcast_mut::<Focus>().0;
+            // Keep Space available for holding the original in the AI viewer.
+            let space_activates = *id != OPENER
+                && matches!(
+                    action.as_ref(),
+                    Message::Photo(
+                        PhotoMsg::Export(_) | PhotoMsg::Delete | PhotoMsg::ConfirmDelete(_)
+                    )
+                );
             match event {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
@@ -213,12 +244,13 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     key: Key::Named(key),
                     modifiers,
+                    repeat: false,
                     ..
                 }) if *focused
                     && modifiers.is_empty()
-                    && (*key == Named::Enter || (*key == Named::Space && *id != OPENER)) =>
+                    && (*key == Named::Enter || (*key == Named::Space && space_activates)) =>
                 {
-                    shell.publish(wrap(action.clone()));
+                    shell.publish(action.as_ref().clone());
                     shell.capture_event();
                     return;
                 }
@@ -284,7 +316,7 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
         if tree.state.downcast_ref::<Focus>().0 && !matches!(cursor, mouse::Cursor::Unavailable) {
             renderer.fill_quad(
                 renderer::Quad {
-                    bounds: layout.bounds().expand(2.0),
+                    bounds: layout.bounds().expand(4.0),
                     border: iced::border::rounded(6)
                         .width(2)
                         .color(theme.palette().primary),

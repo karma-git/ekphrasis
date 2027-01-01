@@ -122,9 +122,19 @@ async fn refresh_never_falls_back_to_the_new_current_version() {
 
 #[tokio::test]
 async fn save_after_shortcuts_decodes_to_the_opening_version() {
-    let (temp, ctx) = fake_ctx();
+    let (temp, mut ctx) = fake_ctx();
+    ctx.app.providers.vision = lumo::providers::Provider::Off;
+    ctx.app.providers.image = lumo::providers::Provider::Off;
+    ctx.app.jobs.set_current(PID, 2).unwrap();
     let output = tempfile::tempdir_in(temp.path()).unwrap();
     let mut state = editor(&ctx);
+    assert!(matches!(&state.screen, Screen::Photo(p) if p.tab == Tab::Tools && p.shown == 2));
+    let _ = state.update(Message::Key(
+        Key::Character("]".into()),
+        Modifiers::COMMAND,
+        true,
+    ));
+    assert_v3(&state);
     let _ = state.command(Command::Export);
     let _ = state.update(Message::Photo(photo::Msg::Export(export::Msg::Format(
         export::Fmt::Png,
@@ -155,6 +165,7 @@ async fn save_after_shortcuts_decodes_to_the_opening_version() {
     let actual = image::open(path).unwrap().to_rgba8();
     assert!(actual == pixels("v3.png"));
     assert!(actual != pixels("v2.png"));
+    assert_eq!(ctx.app.root.load_meta(PID).unwrap().current, 2);
 }
 
 type Ui<'a> = UserInterface<'a, Message, Theme, Renderer>;

@@ -332,7 +332,12 @@ impl State {
                 (Screen::Gallery(s), t)
             }
             Route::Photo(pid) => {
-                let (s, t) = PhotoScreen::new(&ctx, pid, self.settings.default_preset);
+                let (s, t) = PhotoScreen::new(
+                    &ctx,
+                    pid,
+                    self.settings.default_preset,
+                    self.settings.photo_tab,
+                );
                 (Screen::Photo(Box::new(s)), t)
             }
             Route::Styles => {
@@ -599,7 +604,18 @@ impl State {
                 let (Some(ctx), Screen::Photo(p)) = (self.ctx.clone(), &mut self.screen) else {
                     return Task::none();
                 };
-                p.update(&ctx, m)
+                // Only deliberate choices count. Showing job progress or visiting
+                // AI setup with no usable provider must not replace the preference.
+                let tab = match m {
+                    photo::Msg::Tab(tab) if tab.usable(&ctx) => Some(tab),
+                    _ => None,
+                };
+                let task = p.update(&ctx, m);
+                if tab.is_some() && self.settings.photo_tab != tab {
+                    self.settings.photo_tab = tab;
+                    self.save_settings();
+                }
+                task
             }
             Message::Styles(m) => {
                 let (Some(ctx), Screen::Styles(s)) = (self.ctx.clone(), &mut self.screen) else {
@@ -1213,6 +1229,66 @@ mod tests {
         messages
     }
 
+    #[tokio::test]
+    async fn photo_entry_opens_local_tools_and_remembers_only_usable_choices() {
+        use lumo::providers::Provider;
+        use std::sync::atomic::Ordering;
+
+        let (_root, mut ctx, codex) = fake_ctx_with_codex();
+        ctx.app.providers.vision = Provider::Off;
+        ctx.app.providers.image = Provider::Off;
+        let mut state = state_with(ctx.clone());
+        let mut pending = vec![state.navigate(Route::Photo(PID.into()))];
+        let mut preview = false;
+        while let Some(task) = pending.pop() {
+            for message in outputs(task).await {
+                assert!(!matches!(message, Message::Banner(..)), "{message:?}");
+                if let Message::Photo(photo::Msg::Tools(photo::tools::Msg::Rendered(
+                    (ref pid, 3),
+                    _,
+                    Ok(_),
+                ))) = message
+                {
+                    assert_eq!(pid, PID);
+                    preview = true;
+                }
+                pending.push(state.update(message));
+            }
+        }
+        assert!(
+            preview,
+            "the current version should render without a tab click"
+        );
+        let tab = |state: &State| match &state.screen {
+            Screen::Photo(p) => p.tab,
+            _ => panic!("expected photo"),
+        };
+        assert_eq!(tab(&state), Tab::Tools);
+        for choice in [Tab::Erase, Tab::Hud, Tab::Tools] {
+            let _ = state.update(Message::Photo(photo::Msg::Tab(choice)));
+            let _ = state.update(Message::Photo(photo::Msg::Tab(Tab::Codex)));
+            assert_eq!(tab(&state), Tab::Codex, "AI setup remains reachable");
+            let _ = state.navigate(Route::Photo(crate::testing::OTHER.into()));
+            assert_eq!(tab(&state), choice);
+            state = state_with(ctx.clone());
+            state.settings = Settings::load(&state.settings_dir);
+            let _ = state.navigate(Route::Photo(PID.into()));
+            assert_eq!(tab(&state), choice);
+        }
+        ctx.app.providers.image = Provider::Codex;
+        state.ctx = Some(ctx.clone());
+        let _ = state.update(Message::Photo(photo::Msg::Tab(Tab::Codex)));
+        for available in [true, false] {
+            ctx.codex_ok = available;
+            state = state_with(ctx.clone());
+            state.settings = Settings::load(&state.settings_dir);
+            assert_eq!(state.settings.photo_tab, Some(Tab::Codex));
+            let _ = state.navigate(Route::Photo(PID.into()));
+            assert_eq!(tab(&state), if available { Tab::Codex } else { Tab::Tools });
+        }
+        assert_eq!(codex.runs.load(Ordering::SeqCst), 0);
+    }
+
     // Drain both the initial picture load and any coalesced overlay updates.
     async fn finish_hud(photo: &mut PhotoScreen, ctx: &Ctx, task: Task<Message>) {
         let mut pending = vec![task];
@@ -1237,7 +1313,7 @@ mod tests {
         let root = &ctx.app.root;
         pack::import(root, &path).unwrap();
         std::fs::remove_file(path).unwrap();
-        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         let before = root.load_meta(PID).unwrap();
         let base = before.current;
         let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(before)));
@@ -1267,7 +1343,7 @@ mod tests {
         assert_eq!(spec.stickers[0].asset.name, "Star");
         assert_eq!(spec.stickers[0].position, [0., 0.]);
         assert_eq!(spec.stickers[1].opacity, 65);
-        let (mut reopened, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut reopened, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         let _ = reopened.update(&ctx, photo::Msg::Loaded(Ok(saved)));
         let open = reopened.update(&ctx, photo::Msg::Tab(Tab::Hud));
         finish_hud(&mut reopened, &ctx, open).await;
@@ -1295,7 +1371,7 @@ mod tests {
         let (_root, mut ctx, codex) = fake_ctx_with_codex();
         ctx.app.providers.vision = Provider::Off;
         ctx.app.providers.image = Provider::Off;
-        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         let before = ctx.app.root.load_meta(PID).unwrap();
         let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(before.clone())));
         let _ = photo.update(&ctx, photo::Msg::Show(2));
@@ -1332,7 +1408,7 @@ mod tests {
         assert_eq!(spec.rows[0].label, "Открыть");
         assert_eq!(spec.rows[0].button, Button::R2);
 
-        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         let _ = next.update(&ctx, photo::Msg::Loaded(Ok(saved)));
         let open = next.update(&ctx, photo::Msg::Tab(Tab::Hud));
         finish_hud(&mut next, &ctx, open).await;
@@ -1359,7 +1435,7 @@ mod tests {
         use lumo_imaging::hud::{Character, Hud, Layer, Layout};
         use photo::hud::Msg as H;
         let (_root, ctx, codex) = fake_ctx_with_codex();
-        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         let original = ctx.app.root.load_meta(PID).unwrap();
         let base = original.current;
         let _ = photo.update(&ctx, photo::Msg::Loaded(Ok(original)));
@@ -1396,7 +1472,7 @@ mod tests {
         assert_eq!(spec.switcher.position, [0.92, 0.93]);
         assert_eq!((spec.switcher.scale, spec.switcher.opacity), (110, 90));
 
-        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut next, _) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         let _ = next.update(&ctx, photo::Msg::Loaded(Ok(meta)));
         let open = next.update(&ctx, photo::Msg::Tab(Tab::Hud));
         finish_hud(&mut next, &ctx, open).await;
@@ -1447,7 +1523,7 @@ mod tests {
         let (_root, mut ctx, codex) = fake_ctx_with_codex();
         ctx.app.providers.vision = Provider::Off;
         assert!(!ctx.capabilities().supports_edits);
-        let (mut photo, open) = PhotoScreen::new(&ctx, PID.into(), Preset::default());
+        let (mut photo, open) = PhotoScreen::new(&ctx, PID.into(), Preset::default(), None);
         for message in outputs(open).await {
             if let Message::Photo(m) = message {
                 let _ = photo.update(&ctx, m);
@@ -1501,7 +1577,7 @@ mod tests {
         ctx.app.providers.image = lumo::providers::Provider::Off;
         assert!(ctx.capabilities().supports_edits);
         for preset in Preset::ART {
-            let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), preset);
+            let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), preset, None);
             let draft = photo.prompt.text();
             let messages = outputs(photo.update(&ctx, photo::Msg::Send)).await;
             assert!(matches!(messages.as_slice(), [Message::Banner(..)]));
@@ -1550,7 +1626,7 @@ mod tests {
         let (_root, mut ctx, _) = fake_ctx_with_codex();
         ctx.codex_ok = which::which("codex").is_ok();
         assert!(!ctx.codex_ok);
-        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::Custom);
+        let (mut photo, _) = PhotoScreen::new(&ctx, PID.into(), Preset::Custom, None);
         photo.prompt = iced::widget::text_editor::Content::with_text("сделай светлее");
         let (mut styles, _) = StylesScreen::new(&ctx);
         let (mut style, _) = StyleScreen::new(&ctx, crate::testing::SID.into());
