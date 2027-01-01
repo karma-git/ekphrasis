@@ -85,6 +85,16 @@ directory's `logs` subdirectory on Linux (local data fallback). Keep sensitive
 paths, prompts and credentials out of diagnostics. Reserve stdout for CLI
 results and stdio MCP frames.
 
+## Floating Tools experiment
+
+The [local material comparison](../CONTRIBUTING.md#local-tools-material-comparison)
+keeps the editor and panel in one focus order. A pointer press clears the previous
+owner before the top layer handles the event. F8 ends active drags without firing
+buttons and keeps the widget tree mounted. Tab reveals a hidden panel. Inside the
+floating inspector, focus changes and resizing scroll the focused control and its
+ring into view while the footer stays fixed. Reduced transparency uses an explicit
+local override. The shader reads only the displayed preview.
+
 ## Edit flow
 
 Import creates an original and metadata. An edit selects a version, follows parent

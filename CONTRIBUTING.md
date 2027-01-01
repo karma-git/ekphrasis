@@ -44,6 +44,31 @@ library. `LUMO_GUI_SHOTS` points to a screenshot output directory; the app walks
 its main screens, saves PNGs, and exits. `LUMO_GUI_THEME=light|dark` overrides the
 system theme. `LUMO_LOG` controls the tracing filter.
 
+### Local Tools material comparison
+
+The default editor uses its docked opaque inspector. For the experiment, quit
+Lumo, use a disposable profile and library, and start one mode at a time.
+
+```sh
+LUMO_GUI_PROFILE="$profile" LUMO_TOOLS_PANEL=solid target/debug/lumo-gui
+LUMO_GUI_PROFILE="$profile" LUMO_TOOLS_PANEL=frosted target/debug/lumo-gui
+LUMO_GUI_PROFILE="$profile" LUMO_TOOLS_PANEL=lens target/debug/lumo-gui
+```
+
+Set `profile` to an empty temporary directory before the first launch. Open
+Tools, drag the Move strip, press F7 to alternate between fit and 80% of fit,
+and press F8 to hide or restore the panel. Motion is immediate. The overlay
+samples the latest Tools preview, excluding crop guides and controls. Its GPU
+texture is replaced when the preview handle changes. All three modes use
+the same control tree and an opaque themed base.
+
+Set `LUMO_REDUCE_TRANSPARENCY=1` for the local accessibility override or
+`LUMO_DISABLE_GPU_EFFECTS=1` to exercise the solid fallback. Either variable
+takes effect when present. The experiment does not detect OS transparency
+settings. A renderer without shader support also leaves the opaque base
+visible. Quit and restart without `LUMO_TOOLS_PANEL` to roll back. The
+experiment writes no preferences or image operations.
+
 ## Pull requests
 
 Keep changes focused and describe the user-visible result and validation. Use

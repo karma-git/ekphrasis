@@ -100,7 +100,30 @@ pub fn input<'a>(
     .wrap(content.into())
 }
 
+pub(crate) fn visibility(content: Element<'_, Message>, hidden: bool) -> Element<'_, Message> {
+    Layer::Panel(hidden).wrap(content)
+}
+
+pub(crate) fn editor(content: Element<'_, Message>) -> Element<'_, Message> {
+    Layer::Editor.wrap(content)
+}
+
+pub(crate) fn grip(
+    content: Element<'_, Message>,
+    press: impl Fn(iced::Point) -> Message + 'static,
+) -> Element<'_, Message> {
+    Layer::Grip(Box::new(press)).wrap(content)
+}
+
+pub(crate) fn reveal_focus(content: Element<'_, Message>) -> Element<'_, Message> {
+    Layer::Scroll.wrap(content)
+}
+
 enum Layer {
+    Editor,
+    Grip(Box<dyn Fn(iced::Point) -> Message>),
+    Scroll,
+    Panel(bool),
     Page {
         frozen: bool,
     },
@@ -125,7 +148,7 @@ impl Layer {
     }
 
     fn frozen(&self) -> bool {
-        matches!(self, Self::Page { frozen: true })
+        matches!(self, Self::Page { frozen: true } | Self::Panel(true))
     }
 }
 
@@ -138,6 +161,7 @@ struct FocusLayer<'a> {
 struct Focus {
     focused: bool,
     previous_click: Option<mouse::Click>,
+    last_target: Option<RevealTarget>,
 }
 
 impl focusable::Focusable for Focus {
@@ -175,9 +199,14 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content
+        let node = self
+            .content
             .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        if matches!(self.layer, Layer::Scroll) {
+            reveal(&mut self.content, tree, Layout::new(&node), renderer);
+        }
+        node
     }
 
     fn operate(
@@ -201,6 +230,9 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
                 operation,
             ),
         }
+        if matches!(self.layer, Layer::Scroll) {
+            reveal(&mut self.content, tree, layout, renderer);
+        }
     }
 
     fn update(
@@ -216,6 +248,56 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
     ) {
         if self.layer.frozen() {
             return;
+        }
+        let pressed = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(iced::touch::Event::FingerPressed { .. })
+        );
+        let toggle = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::F8),
+                ..
+            })
+        );
+        if toggle && matches!(self.layer, Layer::Scroll) {
+            tree.state.downcast_mut::<Focus>().last_target = None;
+        }
+        if matches!(self.layer, Layer::Editor) {
+            // A captured press never reaches the lower layer. Clear its old
+            // focus before the stack assigns the new owner, even while hidden.
+            if pressed {
+                self.content.as_widget_mut().operate(
+                    &mut tree.children[0],
+                    layout,
+                    renderer,
+                    &mut focusable::unfocus(),
+                );
+            }
+            if toggle {
+                // Complete pointer state before freezing either layer. No
+                // hit target or published release action can activate a button.
+                self.content.as_widget_mut().update(
+                    &mut tree.children[0],
+                    &Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                    layout,
+                    mouse::Cursor::Unavailable,
+                    renderer,
+                    clipboard,
+                    &mut Shell::new(&mut Vec::new()),
+                    viewport,
+                );
+            }
+        }
+        if let Layer::Grip(start) = &self.layer {
+            if pressed {
+                if let Some(point) = cursor.position_in(layout.bounds()) {
+                    shell.publish(start(point));
+                    shell.capture_event();
+                    return;
+                }
+            }
         }
         if let Layer::Dialog = self.layer {
             if matches!(
@@ -365,6 +447,9 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if matches!(self.layer, Layer::Panel(true)) {
+            return;
+        }
         let cursor = if self.layer.frozen() {
             mouse::Cursor::Unavailable
         } else {
@@ -413,5 +498,89 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
             viewport,
             translation,
         )
+    }
+}
+
+#[derive(PartialEq)]
+struct RevealTarget {
+    id: Option<Id>,
+    // Full unscrolled bounds distinguish anonymous siblings on the same row.
+    ring: Rectangle,
+    viewport_height: f32,
+}
+
+// This wrapper owns exactly one scrollable. Its child bounds are unscrolled.
+// Reposition only when the focus target or viewport changes so ordinary wheel
+// scrolling remains available while a control has focus.
+fn reveal(
+    content: &mut Element<'_, Message>,
+    tree: &mut Tree,
+    layout: Layout<'_>,
+    renderer: &Renderer,
+) {
+    use operation::scrollable::{AbsoluteOffset, Scrollable};
+    #[derive(Default)]
+    struct Target {
+        focused: Option<(Option<Id>, Rectangle)>,
+        offset: f32,
+        destination: Option<f32>,
+    }
+    impl Operation for Target {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self)
+        }
+        fn focusable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            state: &mut dyn focusable::Focusable,
+        ) {
+            if state.is_focused() {
+                // iced rounds the scroll translation. Reserve one extra pixel.
+                self.focused = Some((id.cloned(), bounds.expand(5.)));
+            }
+        }
+        fn scrollable(
+            &mut self,
+            _: Option<&Id>,
+            _: Rectangle,
+            _: Rectangle,
+            translation: Vector,
+            state: &mut dyn Scrollable,
+        ) {
+            self.offset = translation.y;
+            if let Some(y) = self.destination {
+                state.scroll_to(AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                });
+            }
+        }
+    }
+    let mut target = Target::default();
+    let mut visit = |op: &mut Target| {
+        content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, op)
+    };
+    visit(&mut target);
+    let bounds = layout.bounds();
+    let state = tree.state.downcast_mut::<Focus>();
+    let next = target.focused.take().map(|(id, ring)| RevealTarget {
+        id,
+        ring: ring - Vector::new(bounds.x, bounds.y),
+        viewport_height: bounds.height,
+    });
+    if next == state.last_target {
+        return;
+    }
+    state.last_target = next;
+    if let Some(focus) = &state.last_target {
+        let bottom = focus.ring.y + focus.ring.height - focus.viewport_height;
+        let y = target.offset.min(focus.ring.y).max(bottom);
+        if y != target.offset {
+            target.destination = Some(y);
+            visit(&mut target);
+        }
     }
 }
