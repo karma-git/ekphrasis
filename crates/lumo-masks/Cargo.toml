@@ -9,11 +9,17 @@ lumo-core.workspace = true
 lumo-imaging.workspace = true
 lumo-codex.workspace = true
 tokio-util.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
 serde_json.workspace = true
 tempfile.workspace = true
 image.workspace = true
 serde.workspace = true
-ort = "=2.0.0-rc.15"
+# Keep the pinned runtime and binary distribution, using rustls for the build download too.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = [
+    "std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-31",
+] }
 ureq = "3"
 fs2.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros"] }

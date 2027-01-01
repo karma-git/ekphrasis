@@ -8,7 +8,8 @@ Cargo.toml
 Cargo.lock
 rust-toolchain.toml
 Taskfile.yml             # local and CI commands
-.pre-commit-config.yaml  # shared lint and test hooks
+.pre-commit-config.yaml  # lint hook and manual test/build hooks
+docs/schemas/            # JSON contracts for external consumers
 crates/                  # each package has its own Cargo.toml and src/
 tests/fixtures/          # shared test data
 scripts/                 # bundle and documentation checks
@@ -26,6 +27,63 @@ Run [development tasks](../CONTRIBUTING.md#development) or Cargo from the reposi
 | `lumo-styles` | Style compilation, application, batch execution |
 | `lumo` | Shared application services, CLI, MCP |
 | `lumo-gui` | iced Linux and macOS UI, native integration, settings, previews, Instagram drafts |
+
+The desktop calls the `lumo` library. The sibling `lumo` executable hosts the CLI,
+stdio MCP and recipe renderer. Keep domain code handwritten. For example, the
+gallery, CLI and MCP all read `Root::list_photos`. The
+[photo list schema](schemas/photos-list.schema.json) covers the CLI's successful
+JSON projection. The [contract test](../crates/lumo/tests/mcp.rs) runs the CLI on
+a disposable library and compares its counts and selection with the gallery and
+the MCP version trees. The validator is a test dependency with external
+resolution disabled.
+
+## Dependency checks
+
+Run these checks from the workspace root after changing manifests or the lockfile.
+
+```sh
+cargo check -p lumo --locked
+cargo tree --workspace --locked -e features
+cargo tree --workspace --locked -d
+cargo tree -p lumo --locked -e features
+cargo tree -p lumo --locked -d
+```
+
+Inspect the two graphs separately. Workspace feature unification can hide a
+missing headless feature. `task lint` rejects desktop dependencies such as iced,
+wgpu, winit and native dialogs in the CLI/MCP tree. Each crate requests its
+Tokio features locally. Core uses only watch channels (`sync`), while Codex needs
+child processes, async pipes, macros and timers. The CLI starts a current-thread
+runtime for async commands. Its multithreaded runtime is a test feature.
+
+The Linux graphs use rustls for reqwest and for both uses of ureq. The
+`ort-sys` build script downloads the runtime and `lumo-masks` downloads models
+on demand. Cargo can show the same ureq version twice under resolver 2 because
+the host build enables proxy support and the application enables gzip.
+Keep `ort` defaults off and select `tls-rustls` explicitly when updating the
+pinned version. Its default `tls-native` would reintroduce a second TLS stack.
+The remaining headless version splits come from HTTP and MCP clients (`base64`),
+randomness (`getrandom`), codecs (`miniz_oxide`) and macros (`pastey`, `syn`).
+The desktop also brings in windowing, font and renderer dependencies.
+Keep image processing, ONNX Runtime, masks, ImageIO and FFmpeg in Lumo.
+
+## Desktop logging
+
+Initialize [logging](../crates/lumo-gui/src/logging.rs) once in the executable
+before starting workers. Emit events through `tracing`. The desktop installs a
+`tracing-subscriber` formatter with ANSI disabled and reads `LUMO_LOG` through
+the legacy environment fallback. Missing or invalid filters use
+`info,wgpu=warn,naga=warn,iced_wgpu=warn`. For example, run
+`LUMO_LOG=info,lumo_gui=debug target/debug/lumo-gui` for desktop diagnostics.
+
+`tracing-appender` rotates `app.log` daily and writes on a background thread.
+Keep the returned `WorkerGuard` alive in `main` until the event loop exits so
+normal shutdown flushes pending events. The panic hook logs a backtrace and
+calls the previous hook. Logs live under `LUMO_GUI_PROFILE/logs` for an explicit
+profile, otherwise in `~/Library/Logs/Lumo` on macOS or the Lumo XDG state
+directory's `logs` subdirectory on Linux (local data fallback). Keep sensitive
+paths, prompts and credentials out of diagnostics. Reserve stdout for CLI
+results and stdio MCP frames.
 
 ## Edit flow
 
@@ -86,6 +144,25 @@ backup of the input file if original bytes, full gamut, or higher precision matt
 The optional EXIF sidecar belongs to the photo, so exports from any branch can reuse
 it. Older libraries still open without a sidecar. Reimport the source to recover
 previously discarded EXIF or to recalculate colors from its embedded profile.
+
+## Atomic local replacement
+
+Use [`replace_file`](../crates/lumo-core/src/atomic.rs) for metadata, batch
+checkpoints, settings, drafts and model downloads. The caller creates the parent
+directory. Each writer stages a unique `.tmp` file there, checks its content,
+syncs it and calls `NamedTempFile::persist`. On Unix, new files start private
+(0600 subject to umask). Replacement copies the existing regular file's rwx
+bits. Ownership, ACLs and extended attributes are outside this contract.
+
+Readers opening the path see the old or the complete new file. An ordinary
+error drops the temporary file. Abrupt exit before rename can leave a staging
+file, which a later save ignores. For concurrent saves, the last successful
+rename wins. Keep locks for read-modify-write operations and per-model downloads.
+This guarantees atomic visibility on local filesystems. Power-loss durability
+of the directory entry would also require syncing the parent directory.
+Keep create-only imports and protected exports on their separate no-clobber
+and original-file checks. Reuse this contract locally before considering a
+shared filesystem crate.
 
 ## Runtime boundaries
 

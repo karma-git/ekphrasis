@@ -17,9 +17,9 @@ anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-serde_yaml = "0.9"
+serde_yaml_ng = "0.10"
 clap = { version = "4", features = ["derive", "env"] }
-tokio = { version = "1", features = ["full"] }
+tokio = "1"
 tokio-util = "0.7"
 uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"

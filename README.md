@@ -104,6 +104,9 @@ for signing, dependency checks, and troubleshooting.
 With [Task and pre-commit installed](CONTRIBUTING.md#development), run
 `task lint`, `task test` and `task build`. Use `task release` to build and
 verify local packages. See [Contributing](CONTRIBUTING.md) for test isolation.
+Use `cargo check -p lumo --locked` to check the CLI and stdio MCP server
+without building the desktop UI. The [architecture guide](docs/architecture.md)
+covers the shared services, dependency checks, logging and atomic writes.
 
 ## Documentation
 

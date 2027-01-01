@@ -1,0 +1,6 @@
+{
+  "root": "Фотографии",
+  "port": 9001,
+  "autostart_server": true,
+  "zoom": 1.0000000000000002
+}

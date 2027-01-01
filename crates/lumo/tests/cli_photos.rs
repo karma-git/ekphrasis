@@ -104,7 +104,10 @@ fn exit_codes() {
 #[test]
 fn doctor_reports_checks() {
     let t = fixture_root();
+    let existing = t.path().join("data/.doctor-probe");
+    std::fs::write(&existing, b"keep").unwrap();
     let out = cmd(&t).args(["--json", "doctor"]).output().unwrap();
+    assert_eq!(std::fs::read(existing).unwrap(), b"keep");
     let checks: Value = serde_json::from_slice(&out.stdout).unwrap();
     let names: Vec<&str> = checks
         .as_array()

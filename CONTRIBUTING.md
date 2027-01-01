@@ -23,15 +23,18 @@ task test
 task build
 ```
 
-Local commits run the lint hook. CI runs both hooks through the same Task
-commands. The lint hook checks formatting, Clippy and Markdown links. The
-manual test hook runs the full workspace suite in disposable libraries with
+Local commits run the lint hook. CI runs all three hooks through the same Task
+commands. The lint hook checks formatting, the
+[headless dependency boundary](scripts/check_headless.sh), Clippy and Markdown
+links. The manual test hook runs the full workspace suite in disposable libraries with
 provider settings and keys cleared. It sets `KIROCREW_SCRATCH` for the
 existing test helpers and removes its temporary folder on exit. Never use a
 real library for a scratch directory. Ignored model and performance tests
 require a separate, explicit run.
 
-`task build` produces `target/debug/lumo` and `target/debug/lumo-gui`.
+The manual build hook behind `task build` produces `target/debug/lumo` and
+`target/debug/lumo-gui`. For dependency changes, also run the
+[headless and workspace checks](docs/architecture.md#dependency-checks).
 `task release` builds and verifies the local installers without publishing.
 See the [release checklist](docs/public-release.md) for system dependencies.
 

@@ -78,10 +78,14 @@ impl Root {
         )
     }
 
-    /// Newest first, like `core.list_photos`.
+    /// Newest first, with stable ordering across processes for simultaneous imports.
     pub fn list_photos(&self) -> Result<Vec<PhotoMeta>> {
         let mut metas: Vec<PhotoMeta> = list_json(&self.data(), "meta.json")?;
-        metas.sort_by(|a, b| b.created.total_cmp(&a.created));
+        metas.sort_by(|a, b| {
+            b.created
+                .total_cmp(&a.created)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(metas)
     }
 
@@ -256,7 +260,7 @@ pub fn load_presets(path: &Path) -> Vec<(String, String)> {
 
 /// Parse a library or embedded preset file with the same ordering and trimming.
 pub fn parse_presets(text: &str) -> Vec<(String, String)> {
-    let Ok(serde_yaml::Value::Mapping(map)) = serde_yaml::from_str(text) else {
+    let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str(text) else {
         return Vec::new();
     };
     map.into_iter()
@@ -268,11 +272,11 @@ pub fn parse_presets(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn yaml_text(v: serde_yaml::Value) -> Option<String> {
+fn yaml_text(v: serde_yaml_ng::Value) -> Option<String> {
     match v {
-        serde_yaml::Value::String(s) => Some(s),
-        serde_yaml::Value::Number(n) => Some(n.to_string()),
-        serde_yaml::Value::Bool(b) => Some(if b { "True" } else { "False" }.into()),
+        serde_yaml_ng::Value::String(s) => Some(s),
+        serde_yaml_ng::Value::Number(n) => Some(n.to_string()),
+        serde_yaml_ng::Value::Bool(b) => Some(if b { "True" } else { "False" }.into()),
         _ => None,
     }
 }
@@ -386,6 +390,27 @@ mod tests {
             Err(Error::NotFound(_))
         ));
         assert_eq!(new_id().len(), 12);
+    }
+
+    #[test]
+    fn legacy_presets_keep_scalar_values_and_order_after_yaml_round_trip() {
+        let text = include_str!("../../../tests/fixtures/legacy-profile/presets.yaml");
+        let expected = [
+            (
+                "Warm light",
+                "Make the shadows warmer.\nKeep the highlights.",
+            ),
+            ("Exposure", "0.12345678901234568"),
+            ("Ч/Б", "Мягкий контраст"),
+            ("Automatic", "True"),
+            ("01", "001"),
+        ]
+        .map(|(key, value)| (key.to_owned(), value.to_owned()));
+        assert_eq!(parse_presets(text), expected);
+        let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).unwrap();
+        let saved = serde_yaml_ng::to_string(&yaml).unwrap();
+        assert_eq!(parse_presets(&saved), expected);
+        assert!(parse_presets("broken: [").is_empty());
     }
 
     #[test]

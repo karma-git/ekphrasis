@@ -93,8 +93,7 @@ pub fn checks(app: &App) -> Vec<Check> {
         });
     }
 
-    let probe = app.root.data().join(".doctor-probe");
-    let writable = std::fs::write(&probe, b"").and_then(|_| std::fs::remove_file(&probe));
+    let writable = tempfile::NamedTempFile::new_in(app.root.data()).and_then(|probe| probe.close());
     checks.push(Check {
         name: "data",
         ok: writable.is_ok(),
