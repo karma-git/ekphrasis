@@ -71,15 +71,15 @@ for an inverted or background selection. A model error stops the render.
 
 ## Inspect and revise a version
 
-The Mac **Tools** panel, CLI `tools apply --ops` and MCP `apply_tools` all
+The desktop **Tools** panel, CLI `tools apply --ops` and MCP `apply_tools` all
 accept a recipe object. The manual controls and existing `adj`, `crop`,
 `rotate` and `max_side` objects produce the same ordered recipe format.
 Manual versions retain their legacy `ops` field too. Inline recipes cannot
 read external LUTs.
 
 New manual, script-style and precise recipe versions store the editable
-`recipe` and the base version number in `parent`. View them in **Tools → JSON
-recipe**, `lumo --json photos show PHOTO_ID` or MCP `show_photo`.
+`recipe` and the base version number in `parent`. View them in **Tools → Advanced
+→ JSON recipe**, `lumo --json photos show PHOTO_ID` or MCP `show_photo`.
 Edit the JSON and click **Render** to create a sibling from the same parent.
 This preserves the existing versions and avoids applying the grade twice.
 MCP clients can pass that parent as `from` with the revised operation stack.
