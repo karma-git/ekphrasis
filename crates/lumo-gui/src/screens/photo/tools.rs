@@ -128,7 +128,7 @@ pub struct Tools {
     rendering: bool,
     pub stale: bool,
     pub renders: u64,
-    busy: bool,
+    pub(super) busy: bool,
 }
 
 impl Tools {

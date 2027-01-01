@@ -217,7 +217,12 @@ impl PhotoScreen {
     }
 
     pub fn busy(&self, ctx: &Ctx) -> bool {
-        self.prompt_locked() || self.hud.saving || ctx.app.jobs.photo_busy(&self.pid)
+        // photo_busy briefly takes the photo lock. Don't race the Tools save
+        // for that lock on the first redraw after Create.
+        self.prompt_locked()
+            || self.hud.saving
+            || self.tools.busy
+            || ctx.app.jobs.photo_busy(&self.pid)
     }
 
     fn prompt_locked(&self) -> bool {
@@ -1191,6 +1196,22 @@ mod tests {
 
     fn wait_job(s: &PhotoScreen) -> Job {
         lumo_core::jobs::wait(s.job.as_ref().unwrap(), Duration::from_secs(10))
+    }
+
+    #[test]
+    fn create_marks_the_photo_busy_before_the_save_task_starts() {
+        let (_temp, ctx, _) = fake_ctx_with_codex();
+        let mut screen = opened(&ctx);
+        let _ = screen.update(&ctx, Msg::Tab(Tab::Tools));
+        let _ = screen.update(&ctx, Msg::Tools(tools::Msg::Slider(0, 0.5)));
+        assert!(!screen.busy(&ctx));
+        let _pending = screen.update(&ctx, Msg::Tools(tools::Msg::Apply));
+        assert!(screen.busy(&ctx));
+        let _ = screen.update(
+            &ctx,
+            Msg::Tools(tools::Msg::Applied(Err("cancelled".into()))),
+        );
+        assert!(!screen.busy(&ctx));
     }
 
     #[test]
