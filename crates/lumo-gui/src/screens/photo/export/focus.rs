@@ -161,7 +161,7 @@ struct FocusLayer<'a> {
 struct Focus {
     focused: bool,
     previous_click: Option<mouse::Click>,
-    last_target: Option<(f32, f32, f32)>,
+    last_target: Option<RevealTarget>,
 }
 
 impl focusable::Focusable for Focus {
@@ -501,6 +501,14 @@ impl Widget<Message, Theme, Renderer> for FocusLayer<'_> {
     }
 }
 
+#[derive(PartialEq)]
+struct RevealTarget {
+    id: Option<Id>,
+    // Full unscrolled bounds distinguish anonymous siblings on the same row.
+    ring: Rectangle,
+    viewport_height: f32,
+}
+
 // This wrapper owns exactly one scrollable. Its child bounds are unscrolled.
 // Reposition only when the focus target or viewport changes so ordinary wheel
 // scrolling remains available while a control has focus.
@@ -513,7 +521,7 @@ fn reveal(
     use operation::scrollable::{AbsoluteOffset, Scrollable};
     #[derive(Default)]
     struct Target {
-        focused: Option<Rectangle>,
+        focused: Option<(Option<Id>, Rectangle)>,
         offset: f32,
         destination: Option<f32>,
     }
@@ -523,13 +531,13 @@ fn reveal(
         }
         fn focusable(
             &mut self,
-            _: Option<&Id>,
+            id: Option<&Id>,
             bounds: Rectangle,
             state: &mut dyn focusable::Focusable,
         ) {
             if state.is_focused() {
                 // iced rounds the scroll translation. Reserve one extra pixel.
-                self.focused = Some(bounds.expand(5.));
+                self.focused = Some((id.cloned(), bounds.expand(5.)));
             }
         }
         fn scrollable(
@@ -558,16 +566,18 @@ fn reveal(
     visit(&mut target);
     let bounds = layout.bounds();
     let state = tree.state.downcast_mut::<Focus>();
-    let next = target
-        .focused
-        .map(|r| (r.y - bounds.y, r.height, bounds.height));
+    let next = target.focused.take().map(|(id, ring)| RevealTarget {
+        id,
+        ring: ring - Vector::new(bounds.x, bounds.y),
+        viewport_height: bounds.height,
+    });
     if next == state.last_target {
         return;
     }
     state.last_target = next;
-    if let Some((top, height, visible)) = next {
-        let bottom = top + height - visible;
-        let y = target.offset.min(top).max(bottom);
+    if let Some(focus) = &state.last_target {
+        let bottom = focus.ring.y + focus.ring.height - focus.viewport_height;
+        let y = target.offset.min(focus.ring.y).max(bottom);
         if y != target.offset {
             target.destination = Some(y);
             visit(&mut target);

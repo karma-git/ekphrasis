@@ -520,10 +520,7 @@ mod tests {
 
     #[tokio::test]
     async fn floating_editor_routes_pointer_cancel_clicks_and_tab_in_the_real_pane() {
-        use iced::{
-            advanced::{clipboard, widget::operation::Outcome},
-            keyboard, Event as UiEvent,
-        };
+        use iced::{advanced::clipboard, keyboard, Event as UiEvent};
         let mut renderer =
             iced::Renderer::new(iced::Font::default(), theme::TEXT.into(), Some("tiny-skia"))
                 .await
@@ -591,16 +588,7 @@ mod tests {
         ui.operate(&renderer, &mut selected);
         assert_eq!(selected.owners, [Some(Id::new("9:16"))]);
         for index in 1..=11 {
-            let mut tab: Box<dyn Operation> = if index == 11 {
-                Box::new(focusable::focus_previous())
-            } else {
-                Box::new(focusable::focus_next())
-            };
-            ui.operate(&renderer, &mut tab);
-            while let Outcome::Chain(next) = tab.finish() {
-                tab = next;
-                ui.operate(&renderer, &mut tab);
-            }
+            traverse(&mut ui, &renderer, index != 11);
             let mut probe = LayoutProbe::default();
             ui.operate(&renderer, &mut probe);
             assert_eq!(probe.owners.len(), 1);
@@ -614,5 +602,154 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn wheel_keeps_the_owner_but_tab_reveals_its_neighbor_before_reset() {
+        use crate::testing::{fake_ctx, PID};
+        use iced::{advanced::clipboard, keyboard, Event as UiEvent};
+        let (_root, ctx) = fake_ctx();
+        let mut tools = tools::Tools::default();
+        for msg in [
+            tools::Msg::Toggle(tools::Group::Light),
+            tools::Msg::Slider(0, 0.25),
+        ] {
+            let _ = tools.update(&ctx, PID, 3, 4, msg);
+        }
+        let mut renderer =
+            iced::Renderer::new(iced::Font::default(), theme::TEXT.into(), Some("tiny-skia"))
+                .await
+                .unwrap();
+        let size = Size::new(980., 488.);
+        let panel = Panel::configured(Some("lens"), false);
+        let controls = iced::widget::column![
+            iced::widget::space().height(28),
+            tools.pane(3, 4, false, true)
+        ]
+        .spacing(8);
+        let mut ui = UserInterface::build(
+            panel.overlay(size, &tools, controls.into()),
+            size,
+            user_interface::Cache::new(),
+            &mut renderer,
+        );
+        ui.operate(&renderer, &mut focusable::focus(Id::new("auto-light")));
+        let mut messages = vec![];
+        for (from, to, forward) in [
+            ("auto-light", "reset-light", true),
+            ("reset-light", "auto-light", false),
+            ("auto-light", "reset-light", true),
+        ] {
+            ui.update(
+                &[UiEvent::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Lines { x: 0., y: 6. },
+                })],
+                mouse::Cursor::Available(Point::new(710., 240.)),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            // A second operation must not undo the wheel while focus is unchanged.
+            for _ in 0..2 {
+                let mut probe = LayoutProbe::default();
+                ui.operate(&renderer, &mut probe);
+                assert_eq!(probe.owners, [Some(Id::new(from))]);
+                assert_eq!(probe.offset, 0.);
+                assert!(!probe.ring.is_within(&probe.viewport));
+            }
+            traverse(&mut ui, &renderer, forward);
+            let mut probe = LayoutProbe::default();
+            ui.operate(&renderer, &mut probe);
+            assert_eq!(probe.owners, [Some(Id::new(to))]);
+            let visible = probe.ring - iced::Vector::new(0., probe.offset);
+            assert!(
+                visible.is_within(&probe.viewport),
+                "{visible:?} outside {:?}",
+                probe.viewport
+            );
+            assert!(messages.is_empty());
+            assert_eq!(tools.adj[0], 0.25);
+        }
+        ui.update(
+            &[UiEvent::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Enter),
+                modified_key: Key::Named(Named::Enter),
+                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Enter),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                text: None,
+                repeat: false,
+            })],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        drop(ui);
+        assert!(matches!(
+            messages.as_slice(),
+            [Message::Photo(Msg::Tools(tools::Msg::ResetAdj))]
+        ));
+        let Some(Message::Photo(Msg::Tools(reset))) = messages.pop() else {
+            unreachable!()
+        };
+        let _ = tools.update(&ctx, PID, 3, 4, reset);
+        assert_eq!(tools.adj[0], 0.);
+    }
+
+    fn traverse(
+        ui: &mut UserInterface<'_, Message, iced::Theme, iced::Renderer>,
+        renderer: &iced::Renderer,
+        forward: bool,
+    ) {
+        use iced::advanced::widget::operation::Outcome;
+        let mut tab: Box<dyn Operation> = if forward {
+            Box::new(focusable::focus_next())
+        } else {
+            Box::new(focusable::focus_previous())
+        };
+        ui.operate(renderer, &mut tab);
+        while let Outcome::Chain(next) = tab.finish() {
+            tab = next;
+            ui.operate(renderer, &mut tab);
+        }
+    }
+
+    #[tokio::test]
+    async fn anonymous_fields_on_one_row_have_distinct_reveal_targets() {
+        use iced::widget::{scrollable, text_input};
+        let mut renderer =
+            iced::Renderer::new(iced::Font::default(), theme::TEXT.into(), Some("tiny-skia"))
+                .await
+                .unwrap();
+        let fields =
+            iced::widget::row![text_input("first", ""), text_input("second", "")].spacing(10);
+        let content = iced::widget::column![fields, iced::widget::space().height(200)].padding(8);
+        let mut ui = UserInterface::build(
+            focus::reveal_focus(scrollable(content).height(Fill).into()),
+            Size::new(300., 100.),
+            user_interface::Cache::new(),
+            &mut renderer,
+        );
+        traverse(&mut ui, &renderer, true);
+        ui.update(
+            &[iced::Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0., y: -6. },
+            })],
+            mouse::Cursor::Available(Point::new(100., 75.)),
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut vec![],
+        );
+        let mut first = LayoutProbe::default();
+        ui.operate(&renderer, &mut first);
+        assert_eq!(first.owners, [None]);
+        assert!(first.offset > first.ring.height);
+        traverse(&mut ui, &renderer, true);
+        let mut second = LayoutProbe::default();
+        ui.operate(&renderer, &mut second);
+        assert_eq!(second.owners, [None]);
+        assert!(second.ring.x > first.ring.x);
+        assert!((second.ring - iced::Vector::new(0., second.offset)).is_within(&second.viewport));
     }
 }
